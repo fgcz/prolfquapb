@@ -53,6 +53,11 @@ read_dea <- function(path, name) {
   identical(adata$uns$apb$storage$var_key_columns, key) && !length(adata$uns$apb$parse)
 }
 
+# The benchmark's standalone LFQ tables already use prolfqua feature IDs.
+.native_axis <- function(adata, level) {
+  .derived_axis(adata, paste0(level, "_Id"))
+}
+
 .dea_axis <- function(result, input, level) {
   adata <- result$levels[[level]]
   key <- if (level == "protein") "protein_assignment" else "peptide"
@@ -62,7 +67,11 @@ read_dea <- function(path, name) {
     features <- labels <- var[[key]]
   } else {
     labels <- rownames(adata$var)
-    features <- if (.derived_axis(adata, key)) labels else input$catalog$levels[[level]]$var[[key]]
+    features <- if (.derived_axis(adata, key) || .native_axis(adata, level)) {
+      labels
+    } else {
+      input$catalog$levels[[level]]$var[[key]]
+    }
   }
   if (anyDuplicated(features)) {
     stop("The APB ", level, " key does not uniquely identify features")

@@ -164,7 +164,7 @@ make_api <- function(base, port) {
     }
     result <- apbCatalogR::read_parsed_levels(file.path(root, "result.parquet"))
     raw <- overview_intensities(result, samples$file, overview_level(result))
-    reply(res, missing_by_group(raw$x, groups))
+    reply(res, missing_by_group(raw, groups))
   })
   workspace(
     api_post,

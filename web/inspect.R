@@ -31,7 +31,13 @@ inspect <- function(
 }
 
 overview_level <- function(result) {
-  types <- names(Filter(function(x) length(x$uns$apb$parse) > 0L, result$levels))
+  types <- Filter(
+    function(level) {
+      axis <- result$levels[[level]]
+      length(axis$uns$apb$parse) > 0L || prolfquapb:::.native_axis(axis, level)
+    },
+    names(result$levels)
+  )
   level <- intersect(c("peptide", "protein", "peptidoform_ion"), types)[1]
   if (is.na(level)) {
     stop("No peptide, protein or precursor measurements")
@@ -41,26 +47,29 @@ overview_level <- function(result) {
 
 overview_intensities <- function(result, files, level) {
   fields <- apbCatalogR::DataCatalog$new(result, "abundance_alpha")$levels[[level]]
-  key <- if ("intensity" %in% fields$layers$keys()) "intensity" else "intensity_norm_settings"
-  x <- fields$layers[[key]][match(files, fields$obs_names), , drop = FALSE]
+  values <- if (prolfquapb:::.native_axis(result$levels[[level]], level)) {
+    fields$X
+  } else {
+    key <- if ("intensity" %in% fields$layers$keys()) "intensity" else "intensity_norm_settings"
+    fields$layers[[key]]
+  }
+  x <- values[match(files, fields$obs_names), , drop = FALSE]
   x[x <= 0] <- NA_real_
-  list(x = x, key = key)
+  x
 }
 
 # All runs in the original annotation order, including runs subsequently excluded.
 overview <- function(result, files) {
   level <- overview_level(result)
   raw <- overview_intensities(result, files, level)
-  hierarchy <- c(protein_Id = "protein_assignment", peptide_Id = "peptide", precursor_Id = "peptidoform_ion")
-  depth <- match(level, c("protein", "peptide", "peptidoform_ion"))
-  lfq <- prolfquapb::LFQData_from_apb(result, level, hierarchy[seq_len(depth)], raw$key, character())
+  lfq <- prolfquapb:::.read_measurements(result, prolfquapb:::.apb_catalog(result), level)
   data <- lfq$data_long()
   data <- data[which(data[[lfq$response()]] > 0), ]
   counts <- lfq$with_data(data)$get_summariser()$hierarchy_counts_sample()
   counts <- counts[match(files, counts$sampleName), -1, drop = FALSE]
   counts[is.na(counts)] <- 0L
   names(counts) <- sub("_Id$", "", names(counts))
-  x <- log2(raw$x)
+  x <- log2(raw)
   observed <- colSums(!is.na(x))
   list(
     level = level,

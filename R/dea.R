@@ -95,7 +95,17 @@ run_dea <- function(
   if (is.null(fields)) {
     stop("The result has no ", level, " level")
   }
+  if (.native_axis(result$levels[[level]], level)) {
+    hierarchy <- c(protein_Id = "v:protein_Id", peptide_Id = "v:peptide_Id")
+    children <- if (level == "protein") "v:nr_children"
+    depth <- match(level, c("protein", "peptide"))
+    return(LFQData_from_apb(result, level, hierarchy[seq_len(depth)], "X", character(), nr_children = children))
+  }
   hierarchy <- c(protein_Id = "protein_assignment", peptide_Id = "peptide", precursor_Id = "peptidoform_ion")
+  if (level == "peptidoform_ion" && !"protein_assignment" %in% fields$var$keys()) {
+    # The benchmark assigns each FragPipe ion to its razor protein through the explicit APB key.
+    hierarchy["protein_Id"] <- "v:Protein_ID"
+  }
   depth <- match(level, c("protein", "peptide", "peptidoform_ion"))
   children <- if (level == "protein" && "peptide_count" %in% fields$var$keys()) "peptide_count"
   keys <- fields$layers$keys()
@@ -118,6 +128,10 @@ run_dea <- function(
   level <- .input_level(result, values)
   lfq <- .read_measurements(result, catalog, level)
   data <- lfq$data_long()
+  if (.native_axis(result$levels[[level]], level)) {
+    data$decoy <- startsWith(data$protein_Id, "REV__")
+    data$contaminant <- startsWith(data$protein_Id, "CON__")
+  }
   contaminants <- unique(data$protein_Id[which(data$contaminant)])
   proteins <- unique(data$protein_Id)
   peptides <- if (level == "peptidoform_ion") {

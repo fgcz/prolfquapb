@@ -19,3 +19,4 @@
 * Failed null-split checks show an error and retry control beside the check. If only the status request failed, resume the existing job without submitting another one.
 * Overview uses the QC report's black-and-white missingness heatmap and shows counts, cumulative counts and intensity densities by group. It distinguishes features measured in every run, some runs or none.
 * The mean–SD plots in Normalization now show a LOESS trend before and after transformation.
+* Open the benchmark's CPTAC peptide and IonStar protein tables and use the assigned razor proteins for Q Exactive FragPipe ions.

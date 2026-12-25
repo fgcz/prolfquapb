@@ -46,3 +46,18 @@ test_that("precursor data supplies peptides when the software wrote no peptide t
   result <- apbCatalogR::read_parsed_levels(path)
   expect_equal(.input_level(result, "peptide"), "peptidoform_ion")
 })
+
+test_that("benchmark primary axes keep their native protein and peptide identifiers", {
+  for (level in c("protein", "peptide")) {
+    key <- paste0(level, "_Id")
+    axis <- list(
+      uns = list(apb = list(storage = list(var_key_columns = key))),
+      var = data.frame(row.names = c("X", "Y"))
+    )
+    result <- list(levels = stats::setNames(list(axis), level))
+    expect_true(.native_axis(axis, level))
+    expect_equal(.dea_axis(result, list(), level)$features, c("X", "Y"))
+    axis$uns$apb$parse <- list(version = "1")
+    expect_false(.native_axis(axis, level))
+  }
+})
