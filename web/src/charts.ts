@@ -1,9 +1,8 @@
 import Plotly from 'plotly.js-dist-min'
 import type { Data, Layout } from 'plotly.js'
-import type { QC, Sample, Result } from './types.ts'
-import { groups } from './design.ts'
+import type { QC, Sample, Result, Preview, Density } from './types.ts'
+import { palette, sampleLabel, sampleColor } from './labels.ts'
 
-const palette = ['#1461a3', '#078677', '#d9791f', '#8448ba', '#b73965', '#62738b']
 const layout: Partial<Layout> = {
   autosize: true,
   margin: { t: 22, l: 65, r: 25, b: 65 },
@@ -16,9 +15,8 @@ const options = { responsive: true, displaylogo: false }
 const axis = (text: string) => ({ title: { text }, automargin: true, gridcolor: '#e7edf2' })
 
 export function quality(el: HTMLElement, qc: QC, samples: Sample[], plot: string) {
-  const labels = groups(samples)
-  const names = samples.map((_, i) => 'Run ' + (i + 1))
-  const colors = samples.map((s) => palette[labels.indexOf(s.group) % palette.length] ?? '#b9c8d5')
+  const names = samples.map(sampleLabel)
+  const colors = samples.map((s) => sampleColor(samples, s))
   const style = { ...layout }
   let data: Data[]
   if (plot === 'PCA') {
@@ -43,6 +41,38 @@ export function quality(el: HTMLElement, qc: QC, samples: Sample[], plot: string
     ]
     style.xaxis = axis('PC1 (' + pca.variance[0] + '%)')
     style.yaxis = axis('PC2 (' + pca.variance[1] + '%)')
+  } else if (plot === 'Detection patterns') {
+    data = [
+      {
+        type: 'heatmap',
+        x: names,
+        y: qc.patterns.map((_, i) => i),
+        z: qc.patterns.map((r) => Array.from(r.pattern, Number)),
+        customdata: qc.patterns.map((r) =>
+          Array.from(
+            r.pattern,
+            (c) => r.count.toLocaleString('en-US') + ' features · ' + (c === '1' ? 'detected' : 'missing')
+          )
+        ),
+        hovertemplate: '%{x}<br>%{customdata}<extra></extra>',
+        xgap: 2,
+        ygap: 2,
+        zmin: 0,
+        zmax: 1,
+        showscale: false,
+        colorscale: [
+          [0, '#e4eaf0'],
+          [1, '#127e76']
+        ]
+      }
+    ]
+    style.yaxis = {
+      ...axis('Features'),
+      autorange: 'reversed',
+      tickmode: 'array',
+      tickvals: qc.patterns.map((_, i) => i),
+      ticktext: qc.patterns.map((r) => r.count.toLocaleString('en-US'))
+    }
   } else if (plot === 'Correlation') {
     data = [{ type: 'heatmap', x: names, y: names, z: qc.correlation, colorscale: 'Blues', hoverongaps: false }]
   } else if (plot === 'Intensity') {
@@ -94,4 +124,119 @@ export function volcano(el: HTMLElement, rows: Result[]) {
     },
     options
   )
+}
+
+function curves(lines: Density[], samples: Sample[], names: string[]): Data[] {
+  const colors = samples.map((s) => sampleColor(samples, s))
+  return lines.flatMap((line, i): Data[] =>
+    line
+      ? [
+          {
+            type: 'scatter',
+            mode: 'lines',
+            x: line.x,
+            y: line.y,
+            name: names[i],
+            showlegend: false,
+            line: { width: 1.6, color: colors[i] },
+            hovertemplate: names[i] + ' · ' + samples[i].group + '<br>%{x:.2f} · %{y:.3f}<extra></extra>'
+          }
+        ]
+      : []
+  )
+}
+
+export function diagnostic(
+  el: HTMLElement,
+  preview: Preview,
+  samples: Sample[],
+  names: string[],
+  plot: string,
+  impute: boolean,
+  panel: number
+) {
+  const views = preview.views
+  const style = { ...layout, margin: { t: 12, b: 55, l: 60, r: 14 } }
+  let data: Data[]
+  if (plot === 'Densities') {
+    data = curves(panel ? preview.after : preview.before, samples, names)
+    style.xaxis = axis(panel ? 'Transformed intensity' : 'Log₂ intensity')
+    style.yaxis = axis('Density')
+  } else if (plot === 'Variability') {
+    const key = (['cv', 'log2', 'normalized'] as const)[panel]
+    data = preview.spread.map((r, i) => ({
+      type: 'violin',
+      name: r.group,
+      y: r[key],
+      points: false,
+      meanline: { visible: false },
+      box: { visible: true },
+      line: { color: i === preview.spread.length - 1 ? '#65798c' : palette[i % palette.length] },
+      showlegend: false,
+      spanmode: 'hard',
+      hoverinfo: 'y+name'
+    }))
+    style.yaxis = axis(panel ? 'Standard deviation' : 'Coefficient of variation')
+  } else if (plot === 'Mean vs SD') {
+    const points = panel ? preview.meanAfter : preview.meanBefore
+    data = [
+      {
+        type: 'scatter',
+        mode: 'markers',
+        x: points.map((p) => p[0]),
+        y: points.map((p) => p[1]),
+        marker: { color: panel ? palette[1] : palette[0], size: 5, opacity: 0.35 }
+      }
+    ]
+    style.xaxis = axis('Mean intensity')
+    style.yaxis = axis('Standard deviation')
+  } else if (plot === 'Heatmap') {
+    const z = impute ? views.imputed : views.observed
+    data = [
+      {
+        type: 'heatmap',
+        x: names,
+        y: views.features,
+        z,
+        zmin: -2,
+        zmax: 2,
+        colorscale: [
+          [0, '#2667a2'],
+          [0.5, '#faf8f0'],
+          [1, '#c4542f']
+        ],
+        colorbar: { thickness: 10, len: 0.8, title: { text: 'z' } },
+        customdata: views.observed.map((row) =>
+          row.map((v) => (v == null ? (impute ? 'Imputed' : 'Missing') : 'Measured'))
+        ),
+        hovertemplate: '%{x} · %{customdata}<br>%{y}<br>z = %{z:.2f}<extra></extra>'
+      }
+    ]
+    style.plot_bgcolor = '#aab4bf'
+    style.yaxis = { showticklabels: false, autorange: 'reversed', type: 'category', showgrid: false }
+    style.margin.l = 8
+  } else {
+    const pca = impute ? views.filledPca : views.pca
+    if (!pca) {
+      Plotly.purge(el)
+      el.textContent = 'PCA needs three samples and two complete, variable features.'
+      return
+    }
+    el.textContent = ''
+    data = [
+      {
+        type: 'scatter',
+        mode: 'text+markers',
+        x: pca.coords.map((r) => r[0]),
+        y: pca.coords.map((r) => r[1]),
+        text: names,
+        textposition: 'top center',
+        hovertext: samples.map((s) => s.name),
+        marker: { color: samples.map((s) => sampleColor(samples, s)), size: 11 }
+      }
+    ]
+    style.xaxis = axis('PC1 (' + pca.variance[0] + '%)')
+    style.yaxis = axis('PC2 (' + pca.variance[1] + '%)')
+  }
+  return Plotly.newPlot(el, data, style, options)
 }

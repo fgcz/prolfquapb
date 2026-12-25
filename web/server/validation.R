@@ -48,6 +48,33 @@ validate_contrasts <- function(contrasts) {
   }
 }
 
+normalizations <- c("vsn", "robscale", "robscale_lowcv", "log2")
+
+validate_preview <- function(input, root) {
+  validate_samples(input$samples, root)
+  groups <- vapply(input$samples, function(row) row$group, "")
+  if (any(!nzchar(trimws(groups))) || length(unique(groups)) < 2L) {
+    stop("Assign at least two groups in Overview.")
+  }
+  if (
+    anyDuplicated(names(input)) ||
+      !setequal(names(input), c("samples", "values", "normalization", "calibration")) ||
+      !is.character(input$values) ||
+      length(input$values) != 1L ||
+      !input$values %in% c("protein", "peptide") ||
+      !is.character(input$normalization) ||
+      length(input$normalization) != 1L ||
+      !input$normalization %in% normalizations ||
+      !(isTRUE(input$calibration) || isFALSE(input$calibration))
+  ) {
+    stop("Unknown normalization setting.")
+  }
+  if (input$calibration && any(table(groups) < 2L)) {
+    stop("Null splits require two runs in each group.")
+  }
+  input
+}
+
 validate_fit <- function(input, root, methods) {
   validate_samples(input$samples, root)
   groups <- trimws(vapply(input$samples, function(row) row$group, ""))
@@ -61,7 +88,7 @@ validate_fit <- function(input, root, methods) {
       anyDuplicated(names(settings)) ||
       !settings$level %in% c("peptide", "protein") ||
       !settings$values %in% c("peptide", "protein") ||
-      !settings$normalization %in% c("vsn", "robscale_lowcv", "log2")
+      !settings$normalization %in% normalizations
   ) {
     stop("Unknown analysis setting.")
   }

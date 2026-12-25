@@ -135,3 +135,66 @@ dialog::backdrop { background:#152e46aa }
   .privacy { display:block }
   .privacy strong { display:block }
 }
+.panels { display:grid; grid-template-columns:minmax(0,1fr); gap:18px }
+.panels .panel > p:last-child { margin-bottom:0 }
+.panel .line h2 { margin-right:6px }
+.numeric,.stats { font-variant-numeric:tabular-nums }
+.samples .numeric,.stats td { text-align:right }
+.samples td.numeric { padding-inline:12px }
+.samples th:first-child,.samples td:first-child { position:sticky; left:0; background:white; z-index:1 }
+.samples th:first-child { background:#f1f5f8; z-index:2 }
+.subnav { margin:0 0 18px }
+.subnav button { padding:8px 15px; font-size:14px }
+.chosen { justify-content:space-between; font-size:14px; background:#f4f7fa; padding:12px; border-radius:7px }
+.chosen strong { display:block }
+.chosen button { padding:4px 8px; font-size:13px }
+.norm-controls { display:flex; align-items:end; flex-wrap:wrap; margin-top:14px; gap:14px }
+.norm-controls label { font-size:14px; font-weight:600 }
+.norm-controls select { display:block; width:100%; margin-top:5px; font-weight:400 }
+.norm-controls button { margin-left:auto }
+.plots { margin:0 0 18px }
+.plots button { padding:8px 14px; font-size:14px }
+.plots-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr)); gap:12px }
+.plots-grid > div { min-width:0 }
+.plots-grid h3 { font-size:15px; font-weight:600 }
+.diagnostic-plot { height:340px }
+.plots-grid > div:only-child .diagnostic-plot { height:475px }
+.fill { display:flex; align-items:center; gap:6px; font-size:14px; font-weight:550 }
+.sample-legend { gap:6px; margin-top:10px }
+.sample-legend i,.key { display:inline-block; width:10px; height:10px; border-radius:50% }
+.key { margin-left:10px; border-radius:2px }
+.teal { background:#127e76 }
+.gray { background:#e4eaf0 }
+.stats { border-collapse:collapse; width:100%; font-size:14px; white-space:nowrap }
+.stats td,.stats th { padding:10px 14px; border-bottom:1px solid var(--line) }
+.stats th { text-align:left; font-weight:600 }
+.stats thead th { background:#f1f5f8; color:#425869; text-align:right }
+.stats thead th:first-child { text-align:left }
+.stats tbody tr:last-child > * { border-bottom:none }
+.stats .highlight { background:#eaf6f4 }
+@media (max-width:700px) {
+  nav { display:grid; grid-template-columns:1fr 1.18fr 1.3fr; gap:0 }
+  nav button,nav button:hover:not(:disabled) { white-space:normal; font-size:13px; padding:8px 1px; line-height:1.3 }
+  .norm-controls { display:grid; grid-template-columns:minmax(0,1fr) }
+  .norm-controls button { width:100%; margin:0 }
+  .plots-grid .diagnostic-plot { height:280px }
+  .plots-grid > div:only-child .diagnostic-plot { height:390px }
+  .workspace h1 { font-size:25px }
+  .workspace .toolbar { margin:0; gap:6px }
+  .workspace .toolbar > * { padding:6px 8px }
+  .contrast { grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto }
+  .samples .run { width:108px }
+  .toolbar button,.subnav button,.plots button { padding:7px 9px; font-size:13px }
+  .subnav { gap:6px }
+  .panel .line { gap:7px }
+  .frame .right a { font-size:11px }
+}
+@media (max-width:800px) {
+  .checks { max-height:none }
+  .checks .stats,.checks tbody,.checks th { display:block }
+  .checks tr { display:grid; padding:6px 12px; border-bottom:1px solid var(--line) }
+  .checks thead { display:none }
+  .checks .stats th,.checks .stats td { padding:4px 0; border:0 }
+  .checks td { display:flex; justify-content:space-between; gap:5px }
+  .checks td:before { content:attr(data-label); color:var(--muted); white-space:normal; text-align:left }
+}

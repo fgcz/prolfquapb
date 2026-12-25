@@ -31,7 +31,13 @@ The [example preparation script](web/examples.R) copies the converted benchmark 
 
 IonStar uses the dilution field from the [benchmark configuration](../prolfquabenchmark/config/config.yaml). The examples start with the prolfquapb fit defaults. To reproduce the benchmark's normalization choose `robscale_lowcv`.
 
-The sample QC plots show all runs before exclusions. PCA uses features observed in every run. Download the APB ZIP to retain the complete analyses and their fitted designs, then upload that ZIP to reopen them. The upload and extracted APB size limits are each 2 GB.
+**Overview** shows sample names, group and subject assignments, detected features per run and the most frequent patterns of detection across runs. Edit sample labels or exclude runs here. The quality plots keep all original runs visible. PCA uses features observed in every run.
+
+**Normalization** previews the included runs after the same filtering as the analysis and before any protein rollup. Choose `vsn`, `robscale`, `robscale_lowcv` or `log2` (no normalization). Compare density curves, SD against mean intensity, and distributions of within-group and overall variability. The heatmap shows up to 100 features with the highest observed SD, standardized by row. Optional sample-based imputation fills missing cells at the first percentile of each sample for the heatmap and PCA only. The rows keep the same order on both heatmaps.
+
+The checks use the same random subset of up to 1,000 input features across previews. The group share of variance is pooled over estimable fits. The optional null-split check uses limma on up to ten distinct splits within groups. It summarizes the fraction of p-values below 0.05, the largest number of FDR hits below 0.05, and the median KS distance from uniform. This checks calibration for limma on those inputs. Editing the samples or switching between peptide and software protein measurements clears the previews.
+
+**Differential expression** uses the selected normalization and the model’s own missing-value handling. Choose controls and contrasts here, then run a named analysis, inspect results or compare fits. Download the APB ZIP to retain the complete analyses and their fitted designs, then upload that ZIP to reopen them. The upload and extracted APB size limits are each 2 GB.
 
 Run `npm test` after staging the examples. The HTTP tests fit both datasets on temporary copies, compare repeated analyses, export and restore a ZIP, and check that deleting one analysis leaves the other available.
 

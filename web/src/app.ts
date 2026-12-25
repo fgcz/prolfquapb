@@ -2,14 +2,24 @@ import { LitElement, html, nothing, svg } from 'lit'
 import { live } from 'lit/directives/live.js'
 import './app.css'
 import './attribution.ts'
+import { sampleLabel, sampleColor } from './labels.ts'
 import { api, base, get, readTable, workspaces } from './api.ts'
 import { contrasts, designTable, editableRows, groups, importTable, term } from './design.ts'
+import { normalizations, type Normalization, type Preview, type PreviewJob } from './types.ts'
 import type { Comparison, Contrast, Example, Job, Method, QC, Result, Sample, Settings, Workspace } from './types.ts'
 
 const format = (n: number) => n.toLocaleString('en-US')
 const value = (e: Event) => (e.target as HTMLInputElement).value
-const links = ['Samples', 'Quality control', 'Results', 'Compare']
-const plotNames = ['PCA', 'Correlation', 'Intensity', 'Missing values']
+const links = ['Overview', 'Normalization', 'Differential expression']
+const analyses = ['New analysis', 'Results', 'Compare']
+const diagnostics = ['Densities', 'Heatmap', 'PCA', 'Variability', 'Mean vs SD']
+const normalLabels: Record<Normalization, string> = {
+  vsn: 'VSN',
+  robscale: 'Robust scaling',
+  robscale_lowcv: 'Robust scaling · low CV',
+  log2: 'Log₂ only'
+}
+const plotNames = ['Detection patterns', 'Missing values', 'Intensity', 'Correlation', 'PCA']
 const logo = svg`<svg width="35" height="34" viewBox="0 0 35 34" aria-hidden="true">
   <g stroke="currentColor" stroke-width="3" stroke-linecap="round">
     <path d="M3 20v8m6-17v17m6-10v10m6-24v24m6-13v13m6-19v19"/>
@@ -39,8 +49,14 @@ class ProlfquaApp extends LitElement {
   private busy = ''
   private error = ''
   private notice = ''
-  private tab = 'Samples'
-  private chart = 'PCA'
+  private tab = 'Overview'
+  private chart = plotNames[0]
+  private diagnostic = diagnostics[0]
+  private impute = false
+  private previews = new Map<Normalization, Preview>()
+  private preparing = ''
+  private previewError = ''
+  private generation = 0
   private selected = ''
   private result: Result[] = []
   private contrast = ''
@@ -116,6 +132,7 @@ class ProlfquaApp extends LitElement {
     if (!ws.levels.peptide && !ws.levels.peptidoform_ion) this.settings.values = 'protein'
     document.title = ws.label + ' · prolfqua'
     if (this.active) this.watch()
+    void this.draw()
   }
   private nextName() {
     let n = 1
@@ -157,12 +174,17 @@ class ProlfquaApp extends LitElement {
     this.table?.destroy()
     this.table = undefined
     this.tab = tab
+    this.revision++
+    const nav = this.querySelector('nav')
+    if (nav && nav.getBoundingClientRect().top < 0) nav.scrollIntoView()
     this.notice = ''
     this.error = ''
     this.requestUpdate()
-    if (tab === 'Results') {
+    if (tab === 'Normalization') {
+      await this.prepare()
+    } else if (tab === 'Results') {
       await this.show(this.selected || this.active?.name || this.complete.at(-1)?.name || '')
-    } else if (tab === 'Quality control') {
+    } else if (tab === 'Overview') {
       await this.draw()
     } else if (tab === 'Compare') {
       if (!this.pair.length) this.pair = this.complete.slice(0, 2).map((j) => j.name)
@@ -177,11 +199,22 @@ class ProlfquaApp extends LitElement {
     this.table = undefined
     const chart = this.querySelector<HTMLElement>('#chart')
     const grid = this.querySelector<HTMLElement>('#grid')
+    const plots = this.querySelectorAll<HTMLElement>('.diagnostic-plot')
+    if (plots.length && this.preview) {
+      const charts = await import('./charts.ts')
+      if (this.revision !== rev) return
+      const labels = this.includedLabels
+      await Promise.all(
+        Array.from(plots, (el, i) =>
+          charts.diagnostic(el, this.preview!, this.samples, labels, this.diagnostic, this.impute, i)
+        )
+      )
+    }
     if (chart) {
       const charts = await import('./charts.ts')
       if (this.revision !== rev) return
-      if (this.tab === 'Quality control') {
-        const names = this.original.map((row) => this.samples.find((r) => r.file === row.file) ?? row)
+      if (this.tab === 'Overview') {
+        const names = this.original.map((row) => this.samples.find((r) => r.file === row.file) ?? { ...row, group: '' })
         await charts.quality(chart, this.qc!, names, this.chart)
       } else
         await charts.volcano(
@@ -240,7 +273,16 @@ class ProlfquaApp extends LitElement {
       await this.draw()
     })
   }
+  private resetPreview() {
+    this.previews.clear()
+    this.previewError = ''
+    this.generation++
+  }
   private edit() {
+    if (this.tab === 'Overview') {
+      this.resetPreview()
+      void this.draw()
+    }
     this.changed = true
     this.requestUpdate()
   }
@@ -286,8 +328,9 @@ class ProlfquaApp extends LitElement {
       this.samples = input.samples
       this.custom = input.contrasts
       this.settings = input.settings
+      this.resetPreview()
       this.edit()
-      await this.navigate('Samples')
+      await this.navigate('Overview')
     })
   }
 
@@ -368,8 +411,7 @@ class ProlfquaApp extends LitElement {
       <div class="privacy">
         <strong>Workspace access</strong
         ><span
-          >Anyone with the link can view, edit and delete the data. Workspaces expire after 30 days of
-          inactivity.</span
+          >Anyone with the link can view, edit and delete the data. Workspaces expire after 30 days of inactivity.</span
         >
       </div>
     </main>`
@@ -379,8 +421,8 @@ class ProlfquaApp extends LitElement {
     const columns = [...new Set(this.samples.flatMap((r) => Object.keys(r)))].filter(
       (k) => !['file', 'CONTROL'].includes(k)
     )
-    const labels = groups(this.samples)
-    const terms = [...labels.map(term), ...this.planned.map((c) => c.name).filter(Boolean)]
+    const qc = this.qc!
+    const measures = Object.keys(qc.counts[0])
     return html`<section class="panel">
       <div class="line">
         <h2>Sample annotation</h2>
@@ -417,7 +459,8 @@ class ProlfquaApp extends LitElement {
             <tr>
               <th>Use</th>
               <th>Run / file</th>
-              ${columns.map((k) => html`<th>${k}</th>`)}
+              ${columns.map((k) => html`<th>${k}</th>`)} ${measures.map((k) => html`<th class="numeric">${k}s</th>`)}
+              <th class="numeric">Missing</th>
             </tr>
           </thead>
           <tbody>
@@ -437,9 +480,11 @@ class ProlfquaApp extends LitElement {
                 </td>
                 <td>
                   <div class="run" title=${original.file}>
-                    <b>${i + 1}</b> ${original.file.length > 26
-                      ? original.file.slice(0, 8) + '…' + original.file.slice(-12)
-                      : original.file}
+                    <b>${i + 1}</b> ${
+                      original.file.length > 26
+                        ? original.file.slice(0, 8) + '…' + original.file.slice(-12)
+                        : original.file
+                    }
                   </div>
                 </td>
                 ${columns.map(
@@ -459,13 +504,26 @@ class ProlfquaApp extends LitElement {
                       />
                     </td>`
                 )}
+                ${measures.map((k) => html`<td class="numeric">${format(qc.counts[i][k])}</td>`)}
+                <td class="numeric">${qc.missing[i]}%</td>
               </tr>`
             })}
           </tbody>
         </table>
       </div>
-      <div class="line space">
-        <h3>Control groups</h3>
+      <p class="muted">
+        Counts show distinct features detected in each run. Missing values refer to ${qc.level.replaceAll('_', ' ')}
+        intensities.
+      </p>
+    </section>`
+  }
+
+  private contrastsEditor() {
+    const labels = groups(this.samples)
+    const terms = [...labels.map(term), ...this.planned.map((c) => c.name).filter(Boolean)]
+    return html`<section class="panel">
+      <div class="line">
+        <h2>Control groups</h2>
         ${labels.map(
           (g) =>
             html`<label class="chip"
@@ -482,6 +540,7 @@ class ProlfquaApp extends LitElement {
             >`
         )}
       </div>
+      ${labels.length < 2 ? html`<p class="warning">Assign at least two groups in Overview.</p>` : nothing}
       <div class="line space">
         <h3>Contrasts</h3>
         <button
@@ -559,7 +618,7 @@ class ProlfquaApp extends LitElement {
     </section>`
   }
 
-  private config() {
+  private inputSelector() {
     const s = this.settings
     const features = this.ws!.levels
     const input = this.nested
@@ -569,11 +628,39 @@ class ProlfquaApp extends LitElement {
         : s.values === 'protein'
           ? 'software'
           : 'aggregate'
+    return html`<label
+      >Report and input<select
+        aria-label="Report and input"
+        ?disabled=${!!this.preparing}
+        @change=${(e: Event) => {
+          const v = value(e)
+          const prev = s.values
+          s.values = v === 'software' ? 'protein' : 'peptide'
+          s.level = v === 'peptide' ? 'peptide' : 'protein'
+          if ((v === 'nested') !== this.nested) s.method = { name: v === 'nested' ? 'ropeca_nested' : 'lm_impute' }
+          if (prev !== s.values) this.resetPreview()
+          this.requestUpdate()
+          if (this.tab === 'Normalization') void this.prepare()
+        }}
+      >
+        ${
+          features.peptide || features.peptidoform_ion
+            ? html` <option value="aggregate" .selected=${input === 'aggregate'}>Proteins · median polish</option>
+                <option value="nested" .selected=${input === 'nested'}>Proteins · nested model</option>
+                <option value="peptide" .selected=${input === 'peptide'}>Peptides</option>`
+            : nothing
+        }
+        ${features.protein ? html`<option value="software" .selected=${input === 'software'}>Proteins · software values</option>` : nothing}
+      </select></label
+    >`
+  }
+
+  private config() {
+    const s = this.settings
     const models = this.methods.filter((m) => (m.needs === 'nested') === this.nested)
     const fields = models.find((m) => m.name === s.method.name)?.schema.properties ?? {}
     const valid =
-      this.samples.every((row) => row.group.trim()) &&
-      groups(this.samples).length >= 2 &&
+      this.groupReady &&
       this.planned.length > 0 &&
       this.planned.every((c) => c.name && c.expression) &&
       /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}$/.test(this.name) &&
@@ -588,36 +675,11 @@ class ProlfquaApp extends LitElement {
             this.requestUpdate()
           }}
       /></label>
-      <label
-        >Report and input<select
-          @change=${(e: Event) => {
-            const v = value(e)
-            s.values = v === 'software' ? 'protein' : 'peptide'
-            s.level = v === 'peptide' ? 'peptide' : 'protein'
-            if ((v === 'nested') !== this.nested) s.method = { name: v === 'nested' ? 'ropeca_nested' : 'lm_impute' }
-            this.requestUpdate()
-          }}
-        >
-          ${
-            features.peptide || features.peptidoform_ion
-              ? html` <option value="aggregate" .selected=${input === 'aggregate'}>Proteins · median polish</option>
-                  <option value="nested" .selected=${input === 'nested'}>Proteins · nested model</option>
-                  <option value="peptide" .selected=${input === 'peptide'}>Peptides</option>`
-              : nothing
-          }
-          ${features.protein ? html`<option value="software" .selected=${input === 'software'}>Proteins · software values</option>` : nothing}
-        </select></label
-      >
-      <label
-        >Normalization<select
-          @change=${(e: Event) => {
-            s.normalization = value(e) as Settings['normalization']
-            this.requestUpdate()
-          }}
-        >
-          ${['vsn', 'robscale_lowcv', 'log2'].map((v) => html`<option .selected=${v === s.normalization}>${v}</option>`)}
-        </select></label
-      >
+      ${this.inputSelector()}
+      <div class="line chosen">
+        <span>Normalization <strong>${normalLabels[s.normalization]}</strong></span>
+        <button @click=${() => this.navigate('Normalization')}>Change</button>
+      </div>
       <label
         >Method<select
           @change=${(e: Event) => {
@@ -660,7 +722,11 @@ class ProlfquaApp extends LitElement {
       </details>
       <p class="muted">FDR below 0.1 and absolute log₂ fold change above 1.</p>
       ${!valid ? html`<p class="warning">Use a new name, assign all groups and include at least one contrast.</p>` : nothing}
-      <button class="primary" ?disabled=${!valid || !!this.busy || !!this.active} @click=${this.run}>
+      <button
+        class="primary"
+        ?disabled=${!valid || !!this.busy || !!this.active || !!this.preparing}
+        @click=${this.run}
+      >
         ${this.active ? 'Analysis in progress' : 'Run analysis'} ${arrow}
       </button>
     </aside>`
@@ -681,7 +747,7 @@ class ProlfquaApp extends LitElement {
       </div>
       ${
         !job
-          ? html`<p>Run an analysis from the Samples tab to see its results here.</p>`
+          ? html`<p>Run a new analysis to see its results here.</p>`
           : html`
               <div class="line space">
                 <strong>${job.settings.level} · ${job.settings.normalization} · ${job.settings.method.name}</strong>
@@ -751,9 +817,7 @@ class ProlfquaApp extends LitElement {
               />${j.name} · ${j.settings.level}</label
             >`
         )}
-        <button class="primary" ?disabled=${this.pair.length < 2 || !!this.busy} @click=${this.compare}>
-          Compare
-        </button>
+        <button class="primary" ?disabled=${this.pair.length < 2 || !!this.busy} @click=${this.compare}>Compare</button>
       </div>
       ${
         this.comparison
@@ -782,6 +846,289 @@ class ProlfquaApp extends LitElement {
     </section>`
   }
 
+  private get includedLabels() {
+    return this.samples.map((s) =>
+      sampleLabel(
+        s,
+        this.original.findIndex((r) => r.file === s.file)
+      )
+    )
+  }
+
+  private get preview() {
+    return this.previews.get(this.settings.normalization)
+  }
+
+  private get groupReady() {
+    return groups(this.samples).length >= 2 && this.samples.every((r) => r.group.trim())
+  }
+
+  private async prepare(calibration = false) {
+    if (this.preparing || !this.groupReady || this.active) return
+    this.previewError = ''
+    if (this.preview && (!calibration || this.preview.check?.null)) {
+      await this.draw()
+      return
+    }
+    const { values, normalization } = this.settings
+    const version = this.generation
+    const path = this.path + '/plots/normalization'
+    this.preparing = calibration ? 'Testing within-group splits…' : 'Preparing ' + normalLabels[normalization] + '…'
+    this.requestUpdate()
+    try {
+      let job = await get<PreviewJob>(path, 'POST', { samples: this.samples, values, normalization, calibration })
+      while (job.state === 'queued' || job.state === 'running') {
+        await new Promise((resolve) => setTimeout(resolve, 600))
+        job = await get<PreviewJob>(path + '/' + job.name)
+      }
+      if (job.state === 'failed') throw Error(job.error)
+      if (version === this.generation) this.previews.set(normalization, job.preview!)
+    } catch (error) {
+      if (version === this.generation) this.previewError = (error as Error).message
+    } finally {
+      this.preparing = ''
+      this.requestUpdate()
+    }
+    if (this.tab === 'Normalization') {
+      if (version !== this.generation) await this.prepare()
+      else if (this.preview) await this.draw()
+    }
+  }
+
+  private diagnosticsPanel(preview: Preview) {
+    const plot = this.diagnostic
+    const views = preview.views
+    const labels = this.includedLabels
+    const headings =
+      plot === 'Variability'
+        ? ['Raw CV', 'Log₂ SD', 'Normalized SD']
+        : ['Densities', 'Mean vs SD'].includes(plot)
+          ? ['Before · log₂', 'After · ' + normalLabels[this.settings.normalization]]
+          : [plot]
+    const pca = this.impute ? views.filledPca : views.pca
+    return html`<section class="panel">
+      <div class="toolbar plots">
+        ${diagnostics.map(
+          (name) =>
+            html`<button
+              class=${name === plot ? 'marked' : ''}
+              @click=${() => {
+                this.diagnostic = name
+                void this.draw()
+              }}
+            >
+              ${name}
+            </button>`
+        )}
+      </div>
+      ${
+        plot === 'Heatmap' || plot === 'PCA'
+          ? html` <label class="fill"
+                ><input
+                  type="checkbox"
+                  .checked=${live(this.impute)}
+                  @change=${(e: Event) => {
+                    this.impute = (e.target as HTMLInputElement).checked
+                    void this.draw()
+                  }}
+                />
+                Sample-based imputation</label
+              >
+              <p class="muted">
+                Fill missing values with each sample’s first percentile for these two plots only.
+                ${
+                  plot === 'Heatmap'
+                    ? 'Rows are the ' +
+                      views.features.length +
+                      ' most variable observed features, scaled by row. Gray cells are missing.'
+                    : pca
+                      ? 'PCA uses ' + format(pca.features) + ' complete features.'
+                      : ''
+                }
+              </p>`
+          : nothing
+      }
+      ${plot === 'Mean vs SD' ? html`<p class="muted">Up to 2,000 features. A flatter trend indicates more stable variance.</p>` : nothing}
+      ${
+        plot === 'Variability'
+          ? html`<p class="muted">
+              Compare the spread within groups with all samples. Violins use 201 quantiles per group. The table shows
+              medians.
+            </p>`
+          : nothing
+      }
+      <div class="plots-grid">
+        ${headings.map(
+          (h) =>
+            html`<div>
+              <h3>${h}</h3>
+              <div class="diagnostic-plot"></div>
+            </div>`
+        )}
+      </div>
+      ${
+        plot === 'Variability'
+          ? html`<div class="scroll">
+              <table class="stats">
+                <thead>
+                  <tr>
+                    <th>Group</th>
+                    <th>Raw CV</th>
+                    <th>Log₂ SD</th>
+                    <th>Normalized SD</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${preview.spread.map(
+                    (g) =>
+                      html`<tr>
+                        <th>${g.group}</th>
+                        ${[g.cv, g.log2, g.normalized].map((a) => html`<td>${a[100]?.toFixed(3) ?? '—'}</td>`)}
+                      </tr>`
+                  )}
+                </tbody>
+              </table>
+            </div>`
+          : nothing
+      }
+      ${
+        plot === 'Mean vs SD' || plot === 'Variability'
+          ? nothing
+          : html`<div class="line sample-legend">
+              ${this.samples.map(
+                (s, i) =>
+                  html`<span class="chip" title=${s.name}>
+                    <i style=${'background:' + sampleColor(this.samples, s)}></i>
+                    ${labels[i]} ·
+                    ${s.group}${
+                      plot === 'Heatmap' || plot === 'PCA'
+                        ? ' · ' + format(views.missing[i]) + (this.impute ? ' filled' : ' missing')
+                        : ''
+                    }
+                  </span>`
+              )}
+            </div>`
+      }
+    </section>`
+  }
+
+  private comparisonChecks() {
+    const canSplit = groups(this.samples).every((g) => this.samples.filter((s) => s.group === g).length >= 2)
+    const percent = (v: number) => (v * 100).toFixed(1) + '%'
+    return html`<section class="panel">
+      <div class="line">
+        <h2>Normalization checks</h2>
+        <button
+          ?disabled=${!!this.preparing || !canSplit || !!this.active || !!this.preview?.check?.null}
+          @click=${() => this.prepare(true)}
+        >
+          ${this.preparing ? 'Checking…' : 'Run null-split check'}
+        </button>
+      </div>
+      <p class="muted">
+        Choose another normalization above to compare it on the same input. Group variance uses up to 1,000 randomly
+        selected features before aggregation. Check replicate variability as well as the group share.
+      </p>
+      <div class="scroll checks">
+        <table class="stats">
+          <thead>
+            <tr>
+              <th>Normalization</th>
+              <th>Features used</th>
+              <th>Group variance explained</th>
+              <th>Splits</th>
+              <th>Median share p &lt; 0.05</th>
+              <th>Max FDR hits</th>
+              <th>Median KS</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${Array.from(this.previews, ([key, item]) => {
+              const c = item.check
+              const n = c?.null
+              return html`<tr class=${this.settings.normalization === key ? 'highlight' : ''}>
+                <th>${normalLabels[key]}</th>
+                <td data-label="Features used">${c ? format(c.used) + ' / ' + format(c.sampled) : '—'}</td>
+                <td data-label="Group variance explained">${c && c.eta != null ? percent(c.eta) : '—'}</td>
+                <td data-label="Splits">${n?.splits ?? '—'}</td>
+                <td data-label="Median share p < 0.05">${n ? percent(n.p05) : '—'}</td>
+                <td data-label="Maximum FDR hits">${n?.fdr ?? '—'}</td>
+                <td data-label="Median KS">${n ? n.ks.toFixed(3) : '—'}</td>
+              </tr>`
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p class="muted">
+        ${
+          canSplit
+            ? 'Limma tests up to 10 random splits within groups. Expect about 5% of p-values below 0.05, few FDR hits below 0.05 and a small KS distance from uniform.'
+            : 'Null splits need at least two runs in every group.'
+        }
+      </p>
+    </section>`
+  }
+
+  private normalization() {
+    const s = this.settings
+    const selected = this.preview
+    return html`<div class="panels">
+      <section class="panel">
+        <div class="line">
+          <h2>Normalization</h2>
+          <span class="muted"
+            >${this.samples.length} included runs
+            ${selected ? ' · ' + format(selected.features) + ' ' + s.values + 's after filtering' : ''}</span
+          >
+        </div>
+        <div class="norm-controls">
+          ${this.inputSelector()}
+          <label
+            >Normalization<select
+              aria-label="Normalization"
+              ?disabled=${!!this.preparing}
+              @change=${(e: Event) => {
+                s.normalization = value(e) as Normalization
+                this.requestUpdate()
+                void this.prepare()
+              }}
+            >
+              ${normalizations.map(
+                (key) =>
+                  html`<option value=${key} .selected=${key === s.normalization}>
+                    ${normalLabels[key]}${key.startsWith('robscale') ? ' · ' + key : ''}
+                  </option>`
+              )}
+            </select></label
+          >
+          <button class="primary" @click=${() => this.navigate('New analysis')}>
+            Differential expression ${arrow}
+          </button>
+        </div>
+        <p class="muted">
+          Uses ${s.values} intensities from the included
+          runs${s.values === 'peptide' ? ' before protein aggregation' : ''}. This selection carries over to the
+          analysis.
+        </p>
+        ${
+          !this.groupReady
+            ? html`<p class="warning">Assign all included runs to at least two groups in Overview.</p>`
+            : this.preparing
+              ? html`<div role="status" class="status pending">${this.preparing}</div>`
+              : this.active
+                ? html`<p>Wait for the current analysis to finish before requesting a preview.</p>`
+                : this.previewError || !selected
+                  ? html`<div class="line">
+                      <span role="alert" class="error">${this.previewError}</span>
+                      <button @click=${() => this.prepare()}>Preview normalization</button>
+                    </div>`
+                  : nothing
+        }
+      </section>
+      ${selected ? html`${this.diagnosticsPanel(selected)}${this.comparisonChecks()}` : nothing}
+    </div>`
+  }
+
   private quality() {
     return html`<section class="panel">
       <div class="line">
@@ -802,6 +1149,14 @@ class ProlfquaApp extends LitElement {
       <p class="muted">
         All runs, before exclusions. Positive ${this.qc!.level.replaceAll('_', ' ')} intensities on the log₂ scale.
         ${this.chart === 'PCA' ? 'PCA uses features measured in every run.' : ''}
+        ${
+          this.chart === 'Detection patterns'
+            ? html`<br />
+                <strong>${format(this.qc!.complete)} of ${format(this.qc!.features)}</strong> features appear in all
+                runs. Rows show the ${this.qc!.patterns.length} most frequent patterns.
+                <span class="key teal"></span> Detected <span class="key gray"></span> Missing`
+            : nothing
+        }
       </p>
       <div id="chart" class="qc"></div>
       <div class="line">
@@ -816,6 +1171,7 @@ class ProlfquaApp extends LitElement {
   }
   private workspace() {
     const ws = this.ws!
+    const dea = analyses.includes(this.tab)
     return html`<main>
       <div class="line workspace">
         <div>
@@ -838,7 +1194,7 @@ class ProlfquaApp extends LitElement {
           ${!this.active ? html`<a class="button" href=${this.path + '/download'}>Download APB</a>` : nothing}
           <button
             class="danger"
-            ?disabled=${!!this.active}
+            ?disabled=${!!this.active || !!this.preparing}
             @click=${() => {
               if (confirm('Delete this workspace and all its analyses permanently?')) {
                 void this.task('Deleting…', async () => {
@@ -852,22 +1208,40 @@ class ProlfquaApp extends LitElement {
           </button>
         </div>
       </div>
-      <nav>
-        ${links.map(
-          (link) =>
-            html`<button class=${this.tab === link ? 'selected' : ''} @click=${() => this.navigate(link)}>
-              ${link}${link === 'Results' && ws.jobs.length ? ' (' + ws.jobs.length + ')' : ''}
-            </button>`
-        )}
+      <nav aria-label="Analysis workflow">
+        ${links.map((link, i) => {
+          const active = this.tab === link || (i === 2 && dea)
+          return html`<button
+            class=${active ? 'selected' : ''}
+            aria-current=${active ? 'page' : nothing}
+            @click=${() => this.navigate(i === 2 ? analyses[0] : link)}
+          >
+            ${link}
+          </button>`
+        })}
       </nav>
       ${
-        this.tab === 'Samples'
-          ? html`<div class="split">${this.editor()}${this.config()}</div>`
-          : this.tab === 'Quality control'
-            ? this.quality()
-            : this.tab === 'Results'
-              ? this.results()
-              : this.compareView()
+        dea
+          ? html`<div class="toolbar subnav">
+              ${analyses.map(
+                (name) =>
+                  html`<button class=${this.tab === name ? 'marked' : ''} @click=${() => this.navigate(name)}>
+                    ${name}${name === 'Results' ? ' (' + ws.jobs.length + ')' : ''}
+                  </button>`
+              )}
+            </div>`
+          : nothing
+      }
+      ${
+        this.tab === 'Overview'
+          ? html`<div class="panels">${this.editor()}${this.quality()}</div>`
+          : this.tab === 'Normalization'
+            ? this.normalization()
+            : this.tab === 'New analysis'
+              ? html`<div class="split">${this.contrastsEditor()}${this.config()}</div>`
+              : this.tab === 'Results'
+                ? this.results()
+                : this.compareView()
       }
     </main>`
   }
@@ -898,12 +1272,15 @@ class ProlfquaApp extends LitElement {
         <ol>
           <li>Open a benchmark or upload a ZIP of one APB Parquet directory, including its manifest.</li>
           <li>Check groups and exclude unwanted runs. Use a subject identifier for complete paired designs.</li>
-          <li>Select controls or edit the contrasts. Run several methods under different names to compare them.</li>
+          <li>Review distributions in Normalization. Filling missing values affects the heatmap and PCA only.</li>
+          <li>
+            In Differential expression, select controls or edit the contrasts. Run several methods under different names
+            to compare them.
+          </li>
           <li>Download the complete APB ZIP to keep your results. H5AD export requires two-group contrasts.</li>
         </ol>
         <p>
-          Keep the workspace link private. Anyone with the link can make changes. Data expire after 30 days without
-          use.
+          Keep the workspace link private. Anyone with the link can make changes. Data expire after 30 days without use.
         </p>
       </dialog>`
   }

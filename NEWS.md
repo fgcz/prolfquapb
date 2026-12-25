@@ -13,3 +13,5 @@
 * Serve the TypeScript UI and REST API at `/prolfqua` with plumber2. After building the UI, start the app directly from R. Existing workspace links still work.
 * Run the web app as a non-root Docker container with separate mounts for benchmark examples, workspaces and temporary files.
 * Opening a benchmark keeps progress and errors in view on phones. The workspace opens at the sample list, and Back returns to the examples.
+* Review sample labels, per-run counts and detection patterns in Overview. Preview VSN, robust scaling, low-CV robust scaling or log2 in Normalization, then fit and compare analyses in Differential expression.
+* Compare intensity distributions, variability and group variance, and run an optional null-split check. Sample-specific filling for the heatmap and PCA leaves the measurements used for testing unchanged.

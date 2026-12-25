@@ -59,7 +59,7 @@ fit_queue <- function(base) {
       write_state(state, job)
       process <<- processx::process$new(
         file.path(R.home("bin"), "Rscript"),
-        c("--vanilla", "server/fit.R", current$root, job$name),
+        c("--vanilla", current$script, current$root, job$name),
         stdout = log,
         stderr = "2>&1",
         supervise = TRUE
@@ -83,15 +83,19 @@ fit_queue <- function(base) {
     if (length(jobs)) later::later(advance, 0)
   }
 
-  submit <- function(root, name, input) {
-    folder <- file.path(root, "jobs", name)
+  submit <- function(root, name, input, preview = FALSE) {
+    folder <- if (preview) file.path(root, "preview") else file.path(root, "jobs", name)
+    if (preview) {
+      unlink(folder, recursive = TRUE)
+    }
     if (!dir.create(folder, showWarnings = FALSE)) {
       fail(409L, "Analysis name already used.")
     }
     job <- list(name = name, settings = input$settings, state = "queued")
     save_json(input, file.path(folder, "request.json"))
     write_state(file.path(folder, "state.json"), job)
-    jobs[[length(jobs) + 1L]] <<- list(root = root, folder = folder)
+    script <- if (preview) "server/preview.R" else "server/fit.R"
+    jobs[[length(jobs) + 1L]] <<- list(root = root, folder = folder, script = script)
     if (length(jobs) == 1L) {
       later::later(advance, 0)
     }

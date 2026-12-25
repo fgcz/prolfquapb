@@ -142,7 +142,31 @@ make_api <- function(base, port) {
     },
     idle = TRUE
   )
-  workspace(api_get, "/plots/qc", function(req, res, root, ...) send_file(res, file.path(root, "plots.json")))
+  workspace(api_get, "/plots/qc", function(req, res, root, ...) {
+    path <- file.path(root, "overview.json")
+    if (!file.exists(path)) {
+      result <- apbCatalogR::read_parsed_levels(file.path(root, "result.parquet"))
+      samples <- jsonlite::read_json(file.path(root, "original.json"), simplifyVector = TRUE)
+      write_state(path, overview(result, samples$file))
+    }
+    send_file(res, path)
+  })
+  workspace(
+    api_post,
+    "/plots/normalization",
+    function(req, res, root, ...) {
+      input <- validate_preview(parse_body(req), root)
+      reply(res, queue$submit(root, token(), input, preview = TRUE), 202L)
+    },
+    idle = TRUE
+  )
+  workspace(api_get, "/plots/normalization/<name>", function(req, res, root, params) {
+    path <- file.path(root, "preview", "state.json")
+    if (!file.exists(path) || jsonlite::read_json(path)$name != params$name) {
+      fail(409L, "A newer preview has replaced this one.")
+    }
+    send_file(res, path)
+  })
   workspace(api_get, "/annotation", function(req, res, root, ...) send_file(res, file.path(root, "annotation.json")))
   workspace(api_get, "/annotation/original", function(req, res, root, ...) {
     send_file(res, file.path(root, "original.json"))

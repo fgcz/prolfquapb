@@ -35,6 +35,11 @@ test('both Zenodo inputs run through the mounted HTTP API on private copies', as
     assert.equal(a.length, example.runs)
     const qc = await (await api(path + '/plots/qc')).json()
     assert.equal(qc.missing.length, example.runs)
+    assert.equal(qc.counts.length, example.runs)
+    assert.ok(qc.counts[0].peptide > qc.counts[0].protein)
+    assert.equal(qc.patterns[0].pattern, '1'.repeat(example.runs))
+    assert.equal(qc.patterns[0].count, qc.complete)
+    assert.equal(qc.features, example.levels.peptide)
     assert.equal(qc.pca.coords.length, example.runs)
     const ref = a.find((row) => row.CONTROL === 'C')!.group
     const groups = [...new Set(a.map((r) => r.group))]
