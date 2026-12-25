@@ -10,7 +10,7 @@ annotation_template(result)
 \item{result}{An APB path or a parsed result from \code{\link[apbCatalogR:read_parsed_levels]{apbCatalogR::read_parsed_levels()}}.}
 }
 \value{
-One row per run. Missing groups, subjects and control assignments are blank.
+One row per run. Missing or ambiguous groups and subjects are blank, as are control assignments.
 }
 \description{
 Start a sample annotation from an APB result

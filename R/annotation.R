@@ -1,7 +1,7 @@
 #' Start a sample annotation from an APB result
 #'
 #' @param result An APB path or a parsed result from [apbCatalogR::read_parsed_levels()].
-#' @return One row per run. Missing groups, subjects and control assignments are blank.
+#' @return One row per run. Missing or ambiguous groups and subjects are blank, as are control assignments.
 #' @export
 annotation_template <- function(result) {
   if (is.character(result)) {
@@ -18,7 +18,10 @@ annotation_template <- function(result) {
   if ("obs_annotation_alpha" %in% apbCatalogR::DataCatalog$answering_sets(result)) {
     obs <- apbCatalogR::DataCatalog$new(result, "obs_annotation_alpha")$levels[[1L]]$obs
     for (key in intersect(c("group", "subject"), obs$keys())) {
-      table[[key]] <- as.character(obs[[key]])
+      fields <- obs$get_all(key)
+      if (ncol(fields) == 1L) {
+        table[[key]] <- as.character(fields[[1L]])
+      }
     }
   }
   table

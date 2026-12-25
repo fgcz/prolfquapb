@@ -61,3 +61,11 @@ test_that("invalid sample rows stop before fitting", {
   expect_error(read_apb_annotation(transform(a, file = c("", "b")), files), "file")
   expect_error(read_apb_annotation(transform(a, group = c("a-b", "a_b")), files), "same")
 })
+
+test_that("ambiguous group columns leave the group for the user to fill", {
+  result <- apbCatalogR::read_parsed_levels(apb_test_result("edge-prolfquapp.parquet"))
+  result$levels[[1]]$obs$Experiment <- c("run_1", "run_2")
+  a <- annotation_template(result)
+  expect_true(all(is.na(a$group)))
+  expect_identical(a$subject, c("s1", "s2"))
+})
