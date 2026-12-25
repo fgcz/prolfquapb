@@ -41,6 +41,19 @@ test_that("an APB ZIP retains rerun files only in the analysis folder", {
 source("inspect.R")
 source("server/normalization.R")
 
+test_that("mean vs SD uses the report LOESS on the displayed points", {
+  x <- seq(1, 12, length.out = 2150)
+  points <- mean_sd(cbind(x, x + sin(x), x + 1))
+  line <- smooth_sd(points)
+  expect_equal(nrow(points), 2000L)
+  expect_equal(range(line$x), range(points[, 1]))
+  expect_true(all(diff(line$x) > 0))
+  fit <- loess(sd ~ intensity, data.frame(intensity = points[, 1], sd = points[, 2]))
+  expect_equal(line$y, unname(predict(fit, line$x)))
+  expect_null(smooth_sd(points[1:2, ]))
+  expect_null(smooth_sd(cbind(rep(3, 50), 1:50)))
+})
+
 test_that("the heatmap keeps one row per incomplete feature and the original sample indices", {
   x <- rbind(c(1, 2, NA, 1, NA, 4), c(2, NA, 1, NA, NA, 3), c(NA, 4, 7, 3, NA, 2))
   colnames(x) <- letters[1:6]

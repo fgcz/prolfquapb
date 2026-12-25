@@ -41,6 +41,17 @@ mean_sd <- function(x) {
   unname(signif(cbind(rowMeans(x[ids, , drop = FALSE], na.rm = TRUE), sd[ids]), 5))
 }
 
+# Match prolfqua's mean-SD plot by fitting LOESS to the points on display.
+smooth_sd <- function(points) {
+  intensity <- points[, 1]
+  if (length(unique(intensity)) < 6L) {
+    return(NULL)
+  }
+  fit <- stats::loess(spread ~ intensity, data.frame(intensity, spread = points[, 2]))
+  grid <- seq(min(intensity), max(intensity), length.out = 80)
+  list(x = grid, y = unname(stats::predict(fit, grid)))
+}
+
 sample_fill <- function(x) {
   limits <- apply(x, 2, stats::quantile, probs = 0.01, na.rm = TRUE)
   gaps <- which(is.na(x), arr.ind = TRUE)
@@ -109,13 +120,17 @@ normalization_preview <- function(root, request) {
     stop("Exclude runs without measured values.")
   }
   logged <- log2(raw)
+  before <- mean_sd(logged)
+  after <- mean_sd(x)
   list(
     features = nrow(x),
     before = density_curves(logged),
     after = density_curves(x),
     spread = spread_summary(raw, logged, x, samples$group),
-    meanBefore = mean_sd(logged),
-    meanAfter = mean_sd(x),
+    meanBefore = before,
+    meanAfter = after,
+    trendBefore = smooth_sd(before),
+    trendAfter = smooth_sd(after),
     views = sample_views(x),
     check = check_normalization(norm, samples$group, request$calibration)
   )

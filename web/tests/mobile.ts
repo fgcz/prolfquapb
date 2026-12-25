@@ -94,6 +94,12 @@ test('the normalization preview retains original run numbers and passes the sele
   assert.match(await legend.innerText(), /Run 6 ·/)
   await page.locator('.diagnostic-plot .scatterlayer').nth(1).waitFor()
   assert.equal(await page.locator('.diagnostic-plot').count(), 2)
+  await page.getByRole('button', { name: 'Mean vs SD', exact: true }).tap()
+  await page.getByText(/LOESS/).first().waitFor()
+  for (const plot of await page.locator('.diagnostic-plot').all()) {
+    await plot.getByText('Standard deviation', { exact: true }).waitFor()
+    assert.equal(await plot.locator('.scatterlayer .js-line').count(), 1)
+  }
   await page.getByRole('button', { name: 'Heatmap', exact: true }).tap()
   await page.getByLabel('Sample-based imputation').check()
   await page.locator('.heatmaplayer image').first().waitFor()

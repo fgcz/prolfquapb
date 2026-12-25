@@ -1025,7 +1025,14 @@ class ProlfquaApp extends LitElement {
               </p>`
           : nothing
       }
-      ${plot === 'Mean vs SD' ? html`<p class="muted">Up to 2,000 features. A flatter trend indicates more stable variance.</p>` : nothing}
+      ${
+        plot === 'Mean vs SD'
+          ? html`<p class="muted">
+              Up to 2,000 features. Orange lines show LOESS fits to the displayed points when there are at least six
+              distinct means. A flatter trend indicates more stable variance.
+            </p>`
+          : nothing
+      }
       ${
         plot === 'Variability'
           ? html`<p class="muted">

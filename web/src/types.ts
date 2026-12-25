@@ -99,6 +99,8 @@ export interface Preview {
   spread: { group: string; cv: number[]; log2: number[]; normalized: number[] }[]
   meanBefore: number[][]
   meanAfter: number[][]
+  trendBefore: Curve
+  trendAfter: Curve
   views: {
     features: string[]
     observed: (number | null)[][]

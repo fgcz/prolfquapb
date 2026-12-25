@@ -301,15 +301,29 @@ export function diagnostic(
     style.yaxis = axis(panel ? 'Standard deviation' : 'Coefficient of variation')
   } else if (plot === 'Mean vs SD') {
     const points = panel ? preview.meanAfter : preview.meanBefore
+    const trend = panel ? preview.trendAfter : preview.trendBefore
     data = [
       {
         type: 'scatter',
         mode: 'markers',
         x: points.map((p) => p[0]),
         y: points.map((p) => p[1]),
+        showlegend: false,
+        hovertemplate: 'Mean %{x:.2f} · SD %{y:.3f}<extra></extra>',
         marker: { color: panel ? palette[1] : palette[0], size: 5, opacity: 0.35 }
       }
     ]
+    if (trend) {
+      data.push({
+        type: 'scatter',
+        mode: 'lines',
+        x: trend.x,
+        y: trend.y,
+        showlegend: false,
+        line: { color: '#bd4111', width: 3 },
+        hovertemplate: 'LOESS · Mean %{x:.2f} · SD %{y:.3f}<extra></extra>'
+      })
+    }
     style.xaxis = axis('Mean intensity')
     style.yaxis = axis('Standard deviation')
   } else if (plot === 'Heatmap') {

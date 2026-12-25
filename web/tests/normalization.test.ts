@@ -35,6 +35,11 @@ test('preview uses included samples and leaves workspace annotations and analyse
   const p = job.preview!
   assert.equal(p.before.length, 5)
   assert.equal(p.after.length, 5)
+  for (const trend of [p.trendBefore, p.trendAfter]) {
+    assert.ok(trend && trend.x.length === 80 && trend.y.length === trend.x.length)
+    assert.ok(trend.y.every(Number.isFinite))
+  }
+  assert.notDeepEqual(p.trendBefore, p.trendAfter)
   assert.equal(p.views.observed.length, 100)
   assert.equal(p.views.imputed[0].length, 5)
   assert.ok(p.views.observed.flat().includes(null))
