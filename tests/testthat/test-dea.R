@@ -61,3 +61,22 @@ test_that("benchmark primary axes keep their native protein and peptide identifi
     expect_false(.native_axis(axis, level))
   }
 })
+
+test_that("inferred groups use only assigned ions and preserve vendor axes", {
+  result <- apbCatalogR::read_parsed_levels(apb_test_result("edge-inference.parquet"))
+  catalog <- .apb_catalog(result)
+  level <- .input_level(result, "peptide")
+  expect_identical(level, "peptidoform_ion")
+  data <- .read_measurements(result, catalog, level)$data_long()
+  expect_equal(data$protein_Id, rep("P1;P2", 2L))
+  annotated <- .annotate_groups(data, catalog$levels[[level]]$var)
+  expect_equal(annotated$inferred_subsumed_proteins, rep("P3", 2L))
+  expect_equal(annotated$inferred_group_protein_count, c(3, 3))
+  result$levels$protein <- list(var = data.frame(protein_assignment = "vendor"))
+  input <- list(assignment = "prozor", proteins = unique(data$protein_Id))
+  axis <- .dea_axis(result, input, "protein")
+  expect_named(axis$var, "inferred_protein_assignment")
+  expect_identical(axis$features, "P1;P2")
+  expect_identical(.storage_level(input, "protein"), "prozor_protein")
+  expect_identical(.storage_level(list(level = "protein")), "protein")
+})

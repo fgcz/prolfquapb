@@ -9,19 +9,16 @@ compare_deas <- function(path, analyses) {
   if (length(analyses) < 2L || anyDuplicated(analyses)) {
     stop("Supply at least two distinct analysis names")
   }
-  levels <- vapply(
-    analyses,
-    function(name) {
-      yaml::read_yaml(file.path(.dea_folder(path, name), "settings.yaml"))$level
-    },
-    character(1)
-  )
+  settings <- lapply(analyses, function(name) {
+    yaml::read_yaml(file.path(.dea_folder(path, name), "settings.yaml"))
+  })
+  levels <- vapply(settings, .storage_level, character(1))
   if (length(unique(levels)) != 1L) {
-    stop("Only analyses at the same level can be compared")
+    stop("Only analyses at the same level with the same protein assignment can be compared")
   }
   level <- levels[[1L]]
   adata <- apbCatalogR::read_parsed_levels(path)$levels[[level]]
-  id <- paste0(level, "_Id")
+  id <- paste0(settings[[1L]]$level, "_Id")
   tables <- lapply(analyses, function(name) {
     prolfqua::contrasts_table(.saved_contrasts(adata, name), feature_id = id, model_name = name)
   })

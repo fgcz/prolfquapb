@@ -6,7 +6,8 @@
   "evidence_alpha",
   "obs_annotation_alpha",
   "fasta_peptides_alpha",
-  "fasta_proteins_alpha"
+  "fasta_proteins_alpha",
+  "fasta_inference_alpha"
 )
 
 # The column name of a field: a `v:` name without its prefix, `X` the primary layer's name, a key as it is
@@ -83,6 +84,12 @@ LFQData_from_apb <- function(
   var_fields <- c(hierarchy, if (!is.null(nr_children)) c(nr_children = nr_children), columns)
   primary <- result$levels[[level]]$uns$apb$storage$primary_layer
   long <- .apb_long(fields, factors, var_fields, c(response, ident_q_value), primary)
+  if (identical(unname(hierarchy["protein_Id"]), "inferred_protein_assignment")) {
+    long <- long[!is.na(long$protein_Id) & nzchar(long$protein_Id), ]
+    if (!nrow(long)) {
+      stop("No features assigned to inferred protein groups")
+    }
+  }
   if (is.null(nr_children)) {
     long$nr_children <- 1L
   }

@@ -34,6 +34,13 @@ export interface Method {
 export interface Info {
   label: string
   levels: Record<string, number>
+  inference?: {
+    inferred_groups: number
+    assigned: number
+    input_features: number
+    winning_proteins: number
+    subsumed_proteins: number
+  } | null
   runs: number
 }
 export interface Example extends Info {

@@ -15,7 +15,7 @@ export_dea <- function(path, name, out) {
   folder <- .dea_folder(path, name)
   settings <- yaml::read_yaml(file.path(folder, "settings.yaml"))
   result <- apbCatalogR::read_parsed_levels(path)
-  level <- result$levels[[settings$level]]
+  level <- result$levels[[.storage_level(settings)]]
   data <- .annotate_proteins(.saved_contrasts(level, name), result)
   design <- read_apb_annotation(file.path(folder, "annotation.tsv"), rownames(level$obs))
   switch(
@@ -27,7 +27,25 @@ export_dea <- function(path, name, out) {
   invisible(out)
 }
 
+.group_columns <- c(
+  "inferred_winning_proteins",
+  "inferred_subsumed_proteins",
+  "inferred_group_peptide_count",
+  "inferred_group_protein_count"
+)
+
+.annotate_groups <- function(data, var) {
+  rows <- match(data$protein_Id, var[["inferred_protein_assignment"]])
+  for (key in .group_columns) {
+    data[[key]] <- var[[key]][rows]
+  }
+  data
+}
+
 .annotate_proteins <- function(data, result) {
+  if ("inferred_winning_proteins" %in% names(data)) {
+    return(data)
+  }
   if (!"fasta_proteins_alpha" %in% apbCatalogR::DataCatalog$answering_sets(result)) {
     return(data)
   }
@@ -70,12 +88,12 @@ export_dea <- function(path, name, out) {
     stop("Install exploreDE to write .h5ad files")
   }
   level <- settings$level
-  adata <- result$levels[[level]]
+  adata <- result$levels[[.storage_level(settings)]]
   suffix <- if (level == settings$values) "_normalized" else "_aggregated"
   layer <- paste0(name, suffix)
   primary <- adata$uns$apb$storage$primary_layer
   x <- if (identical(primary, layer)) adata$X else adata$layers[[layer]]
-  axis <- .dea_axis(result, list(catalog = .apb_catalog(result)), level)
+  axis <- .dea_axis(result, list(catalog = .apb_catalog(result), assignment = settings$assignment), level)
   samples <- design$samples
   rownames(samples) <- samples$file
   ids <- unique(data[[axis$id]])
@@ -85,6 +103,7 @@ export_dea <- function(path, name, out) {
     "protein_Id",
     "peptide_Id",
     "contaminant",
+    .group_columns,
     "fasta_gene_names",
     "fasta_descriptions",
     "fasta_organism_names"

@@ -132,6 +132,9 @@ test_that("the Studio catalogue requires reviewed ion measurements and protein a
   expect_true(compatible_ions(rule, available))
   rule$fields <- setdiff(rule$fields, "Protein_Group")
   expect_false(compatible_ions(rule, available))
+  evidence <- list(assigned = 1L, inferred_groups = 1L)
+  expect_true(compatible_ions(rule, available, evidence))
+  expect_false(compatible_ions(rule, available, list(assigned = 0L, inferred_groups = 0L)))
   rule$pattern <- "unknown"
-  expect_false(compatible_ions(rule, available))
+  expect_false(compatible_ions(rule, available, evidence))
 })

@@ -2,6 +2,12 @@
 
 Run prolfqua on an [APB](https://github.com/anndata-omics-bridge/apb2) Parquet result. Each analysis adds its own measurements and contrast tables. Existing measurements and the input annotation stay unchanged.
 
+## Protein inference
+
+For APB inputs enriched by `apb-fasta infer-proteins` or `apb-proteobench run quant --infer-proteins`, peptide-based analyses use the Prozor assignment on the precursor ions. Unassigned features are excluded. The overview still shows missingness across the original features. The contrast tables and exports include winning and subsumed proteins and group sizes.
+
+Normalized peptides and protein summaries use separate `prozor_peptide` and `prozor_protein` levels. Selecting software protein values uses the original protein level. Compare analyses only when their level and assignment agree. Without inference the existing vendor mappings apply.
+
 ## Run locally
 
 Install the checkout of [apbCatalogR](https://github.com/anndata-omics-bridge/apbCatalogR) that exports `append_parquet()` and `remove_parquet_tables()` and [prolfqua](https://github.com/fgcz/prolfqua) with their respective `make install` targets, then run `make install` here. Parquet input requires the R package arrow.

@@ -26,11 +26,15 @@ inspect <- function(
   save_json(a, file.path(folder, "annotation.json"))
   save_json(overview(result, a$file), file.path(folder, "sample-qc.json"))
   info <- list(label = label, levels = lapply(result$levels, function(x) nrow(x$var)), runs = nrow(a))
+  info$inference <- result$levels[[level]]$uns$apb$fasta$result$protein_inference
   save_json(info, file.path(folder, "info.json"))
   info
 }
 
 overview_level <- function(result) {
+  if (!is.null(result$levels$peptidoform_ion$varm$fasta_inference)) {
+    return("peptidoform_ion")
+  }
   types <- Filter(
     function(level) {
       axis <- result$levels[[level]]

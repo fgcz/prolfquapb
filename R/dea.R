@@ -52,6 +52,11 @@ run_dea <- function(
   contrasts$contaminant <- contrasts$protein_Id %in% input$contaminants
   contrasts$significant <- !is.na(contrasts$FDR) & contrasts$FDR < 0.1 & abs(contrasts$estimate) > 1
   settings <- list(level = level, values = values, normalization = normalization, method = method)
+  settings$assignment <- input$assignment
+  settings$input_level <- input$input_level
+  if (input$assignment == "prozor") {
+    contrasts <- .annotate_groups(contrasts, input$catalog$levels[[input$input_level]]$var)
+  }
   .save_dea(path, name, result, settings, design, fit, contrasts, normalized, model$lfq, input)
 }
 
@@ -83,11 +88,29 @@ run_dea <- function(
 }
 
 .input_level <- function(result, values) {
+  if (values == "peptide" && !is.null(result$levels$peptidoform_ion$varm$fasta_inference)) {
+    return("peptidoform_ion")
+  }
   peptide <- result$levels$peptide
   if (values == "peptide" && (is.null(peptide) || .derived_axis(peptide, "peptide"))) {
     return("peptidoform_ion")
   }
   values
+}
+
+.inferred <- function(fields, level) {
+  level != "protein" && "inferred_protein_assignment" %in% fields$var$keys()
+}
+
+.measurement_hierarchy <- function(fields, level) {
+  hierarchy <- c(protein_Id = "protein_assignment", peptide_Id = "peptide", precursor_Id = "peptidoform_ion")
+  if (.inferred(fields, level)) {
+    hierarchy["protein_Id"] <- "inferred_protein_assignment"
+  } else if (level == "peptidoform_ion" && !"protein_assignment" %in% fields$var$keys()) {
+    # The benchmark assigns each FragPipe ion to its razor protein through the explicit APB key.
+    hierarchy["protein_Id"] <- "v:Protein_ID"
+  }
+  hierarchy
 }
 
 .read_measurements <- function(result, catalog, level) {
@@ -101,11 +124,7 @@ run_dea <- function(
     depth <- match(level, c("protein", "peptide"))
     return(LFQData_from_apb(result, level, hierarchy[seq_len(depth)], "X", character(), nr_children = children))
   }
-  hierarchy <- c(protein_Id = "protein_assignment", peptide_Id = "peptide", precursor_Id = "peptidoform_ion")
-  if (level == "peptidoform_ion" && !"protein_assignment" %in% fields$var$keys()) {
-    # The benchmark assigns each FragPipe ion to its razor protein through the explicit APB key.
-    hierarchy["protein_Id"] <- "v:Protein_ID"
-  }
+  hierarchy <- .measurement_hierarchy(fields, level)
   depth <- match(level, c("protein", "peptide", "peptidoform_ion"))
   children <- if (level == "protein" && "peptide_count" %in% fields$var$keys()) "peptide_count"
   keys <- fields$layers$keys()
@@ -126,6 +145,7 @@ run_dea <- function(
 .dea_input <- function(result, values, samples) {
   catalog <- .apb_catalog(result)
   level <- .input_level(result, values)
+  inferred <- .inferred(catalog$levels[[level]], level)
   lfq <- .read_measurements(result, catalog, level)
   data <- lfq$data_long()
   if (.native_axis(result$levels[[level]], level)) {
@@ -134,8 +154,12 @@ run_dea <- function(
   }
   contaminants <- unique(data$protein_Id[which(data$contaminant)])
   proteins <- unique(data$protein_Id)
-  peptides <- if (level == "peptidoform_ion") {
-    unique(data.frame(peptide = data$peptide_Id, protein_assignment = data$protein_Id))
+  peptides <- if (inferred || level == "peptidoform_ion") {
+    ids <- unique(data.frame(peptide = data$peptide_Id, protein_assignment = data$protein_Id))
+    if (inferred) {
+      names(ids)[2L] <- "inferred_protein_assignment"
+    }
+    ids
   }
   data <- data[data$raw.file %in% samples$file & !data$decoy, ]
   index <- match(data$raw.file, samples$file)
@@ -157,7 +181,15 @@ run_dea <- function(
     aggregator$aggregate()
     lfq <- aggregator$lfq_agg$with_config("hierarchy_depth", 1L)
   }
-  list(lfq = lfq, catalog = catalog, contaminants = contaminants, proteins = proteins, peptides = peptides)
+  list(
+    lfq = lfq,
+    catalog = catalog,
+    contaminants = contaminants,
+    proteins = proteins,
+    peptides = peptides,
+    assignment = if (inferred) "prozor" else "vendor",
+    input_level = level
+  )
 }
 
 .dea_model <- function(normalized, level, values, nested, key, samples) {

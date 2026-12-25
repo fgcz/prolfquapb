@@ -31,9 +31,11 @@ restore <- function(dir, result, root) {
     names(design$contrasts),
     design$contrasts
   ))
+  storage <- prolfquapb:::.storage_level(settings)
+  settings$input_level <- settings$assignment <- NULL
   request <- list(settings = settings, samples = samples, contrasts = contrasts)
   save_json(request, file.path(folder, "request.json"))
-  stats <- prolfquapb:::.saved_contrasts(result$levels[[settings$level]], name)
+  stats <- prolfquapb:::.saved_contrasts(result$levels[[storage]], name)
   summary <- index_contrasts(stats, folder, result)
   state <- c(list(name = name, state = "done", settings = settings), summary)
   save_json(state, file.path(folder, "state.json"))
@@ -48,9 +50,9 @@ remove_analysis <- function(root, name) {
 
   folder <- file.path(path, "prolfquapb", name)
   if (dir.exists(folder)) {
-    request <- jsonlite::read_json(file.path(job, "request.json"))
-    level <- request$settings$level
-    values <- request$settings$values
+    settings <- yaml::read_yaml(file.path(folder, "settings.yaml"), eval.expr = FALSE)
+    level <- prolfquapb:::.storage_level(settings)
+    values <- prolfquapb:::.storage_level(settings, settings$values)
     output <- apbCatalogR::read_parsed_levels(path)$levels[[level]]
     keys <- names(output$varm)
     prefix <- paste0(name, "_contrast_")

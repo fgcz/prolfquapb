@@ -4,10 +4,16 @@ studio_coverage <- function() {
   keys[keys$level == "peptidoform_ion" & !is.na(keys$name), ]
 }
 
-compatible_ions <- function(rule, coverage) {
+compatible_ions <- function(rule, coverage, inference = NULL) {
   match <- coverage$software == rule$software & coverage$software_version_pattern == rule$pattern
   keys <- coverage$key[match & coverage$name %in% unlist(rule$fields)]
-  all(c("peptide", "peptidoform_ion", "protein_assignment", "decoy", "contaminant") %in% keys) &&
+  assigned <- if (is.null(inference)) {
+    "protein_assignment" %in% keys
+  } else {
+    inference$assigned > 0 && inference$inferred_groups > 0
+  }
+  assigned &&
+    all(c("peptide", "peptidoform_ion", "decoy", "contaminant") %in% keys) &&
     any(c("intensity", "intensity_norm_settings") %in% keys)
 }
 
@@ -20,7 +26,7 @@ example_index <- function() {
   entries <- jsonlite::parse_json(metadata)
   count <- length(entries)
   coverage <- studio_coverage()
-  entries <- Filter(function(x) compatible_ions(x$rule, coverage), entries)
+  entries <- Filter(function(x) compatible_ions(x$rule, coverage, x$inference), entries)
   message("Offering ", length(entries), " of ", count, " Studio results")
   c(
     index,
@@ -46,7 +52,11 @@ example_path <- function(entry, base) {
   if (is.null(entry$studio)) {
     return(file.path("examples", entry$id))
   }
-  file.path(base, ".benchmarks", basename(dirname(entry$studio)))
+  revision <- basename(dirname(entry$studio))
+  if (!is.null(entry$inference)) {
+    revision <- paste0(revision, "_inference_v1")
+  }
+  file.path(base, ".benchmarks", revision)
 }
 
 # One conversion at a time. Visitors opening the same result share the work.

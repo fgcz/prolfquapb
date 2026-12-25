@@ -39,10 +39,10 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/python
 RUN --mount=from=uv,source=/uv,target=/bin/uv \
     uv venv --python 3.13.9 /opt/studio && \
     uv pip install --no-cache --python /opt/studio/bin/python apb2==0.1.5 && \
-    /opt/studio/bin/python -c 'from apb2.parserV2.parse_quant.io.formats import read_parsed_levels, write_parsed_levels'
+    /opt/studio/bin/python -c 'from apb2.api import read_parsed_levels, write_parsed_levels'
 
 FROM runtime-deps AS app
-ARG APBCATALOGR_REV=bfae50cc6d16cdd5f09e0be4a213eca73381c08b
+ARG APBCATALOGR_REV=2822acf634cf179c00272e82aa947249ed6fc1f2
 ARG PROLFQUA_REV=c77d374972ee2ec24aecf37f4a2f5f9e14c88200
 ARG EXPLOREDE_REV=39bad967aaa1abbdf7350d0fe9a7403f7f09175b
 LABEL org.prolfqua.apbcatalogr.revision=$APBCATALOGR_REV \

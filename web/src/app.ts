@@ -758,6 +758,7 @@ class ProlfquaApp extends LitElement {
   private inputSelector() {
     const s = this.settings
     const features = this.ws!.levels
+    const protein = this.ws!.inference ? 'Prozor groups' : 'Proteins'
     const input = this.nested
       ? 'nested'
       : s.level === 'peptide'
@@ -782,8 +783,8 @@ class ProlfquaApp extends LitElement {
       >
         ${
           features.peptide || features.peptidoform_ion
-            ? html` <option value="aggregate" .selected=${input === 'aggregate'}>Proteins · median polish</option>
-                <option value="nested" .selected=${input === 'nested'}>Proteins · nested model</option>
+            ? html` <option value="aggregate" .selected=${input === 'aggregate'}>${protein} · median polish</option>
+                <option value="nested" .selected=${input === 'nested'}>${protein} · nested model</option>
                 <option value="peptide" .selected=${input === 'peptide'}>Peptides</option>`
             : nothing
         }
@@ -1319,6 +1320,7 @@ class ProlfquaApp extends LitElement {
     const qc = this.qc!
     const samples = this.overviewSamples
     const incomplete = qc.features - qc.complete
+    const inference = this.ws!.inference
     return html`<section class="panel">
       <div class="line">
         <h2>Sample quality</h2>
@@ -1335,6 +1337,14 @@ class ProlfquaApp extends LitElement {
             </button>`
         )}
       </div>
+      ${inference
+        ? html`<p>
+            <strong>Prozor protein inference</strong> · ${format(inference.inferred_groups)} groups from
+            ${format(inference.assigned)} of ${format(inference.input_features)} features.
+            ${format(inference.winning_proteins)} winning proteins and ${format(inference.subsumed_proteins)} subsumed proteins.
+            Only assigned features enter peptide-based analyses.
+          </p>`
+        : nothing}
       <p class="muted">
         All ${format(qc.features)} ${qc.level.replaceAll('_', ' ')} entries, before run exclusions.
         ${format(qc.complete)} measured in every run · ${format(incomplete - qc.unmeasured)} in some runs ·

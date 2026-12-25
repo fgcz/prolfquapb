@@ -6,7 +6,7 @@
 read_dea <- function(path, name) {
   folder <- .dea_folder(path, name)
   settings <- yaml::read_yaml(file.path(folder, "settings.yaml"))
-  level <- apbCatalogR::read_parsed_levels(path)$levels[[settings$level]]
+  level <- apbCatalogR::read_parsed_levels(path)$levels[[.storage_level(settings)]]
   .saved_contrasts(level, name)
 }
 
@@ -58,19 +58,30 @@ read_dea <- function(path, name) {
   .derived_axis(adata, paste0(level, "_Id"))
 }
 
+.storage_level <- function(settings, level = settings$level) {
+  if (identical(settings$assignment, "prozor")) paste0("prozor_", level) else level
+}
+
 .dea_axis <- function(result, input, level) {
-  adata <- result$levels[[level]]
-  key <- if (level == "protein") "protein_assignment" else "peptide"
+  storage <- .storage_level(input, level)
+  adata <- result$levels[[storage]]
+  key <- if (level == "peptide") {
+    "peptide"
+  } else if (identical(input$assignment, "prozor")) {
+    "inferred_protein_assignment"
+  } else {
+    "protein_assignment"
+  }
   var <- NULL
   if (is.null(adata)) {
-    var <- if (level == "protein") data.frame(protein_assignment = input$proteins) else input$peptides
+    var <- if (level == "protein") stats::setNames(data.frame(input$proteins), key) else input$peptides
     features <- labels <- var[[key]]
   } else {
     labels <- rownames(adata$var)
     features <- if (.derived_axis(adata, key) || .native_axis(adata, level)) {
       labels
     } else {
-      input$catalog$levels[[level]]$var[[key]]
+      input$catalog$levels[[storage]]$var[[key]]
     }
   }
   if (anyDuplicated(features)) {
@@ -123,9 +134,14 @@ read_dea <- function(path, name) {
   prolfqua::write_record(fit, file.path(folder, "record.json"))
   additions <- list()
   if (values != level) {
-    additions[[values]] <- list(layers = norm, var = source$var)
+    additions[[.storage_level(settings, values)]] <- list(layers = norm, var = source$var)
   }
-  additions[[level]] <- list(layers = layers, varm = tables, var = axis$var)
+  additions[[.storage_level(settings)]] <- list(layers = layers, varm = tables, var = axis$var)
+  if (identical(settings$assignment, "prozor")) {
+    for (key in names(additions)) {
+      additions[[key]]$identity <- names(additions[[key]]$var)[1L]
+    }
+  }
   apbCatalogR::append_parquet(path, additions)
   on.exit(NULL)
   .stack_contrasts(tables)
