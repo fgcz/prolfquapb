@@ -33,11 +33,17 @@ Suggests:
     cyclocomp,
     devtools,
     exploreDE,
+    jsonvalidate,
+    later,
     lintr,
+    openssl,
+    plumber2 (>= 0.2.0),
+    processx,
     rcmdcheck,
     roxygen2,
     testthat (>= 3.0.0),
-    withr
+    withr,
+    zip (>= 2.3.3)
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE, r6 = TRUE)
 Config/roxygen2/version: 8.1.1

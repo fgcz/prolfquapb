@@ -1,58 +1,58 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdtemp, readFile, rm, utimes } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
-import { app } from '../server/http.ts'
-import { checkManifest } from '../server/archive.ts'
-import { lifetime, Store, token } from '../server/store.ts'
+import { createServer } from 'node:net'
+import { spawn } from 'node:child_process'
 import type { Job, Workspace, Sample } from '../src/types.ts'
-
-test('manifest paths stay inside an uploaded APB directory', () => {
-  const meta = { format: 'apb2-parsed-levels-parquet', levels: { protein: { obs: { file: '../outside' } } } }
-  assert.throws(() => checkManifest(meta), /path/)
-})
-
-test('unused workspaces expire after 30 days', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'apb-'))
-  t.after(() => rm(dir, { recursive: true }))
-  const store = new Store(dir)
-  const { mkdir } = await import('node:fs/promises')
-  const old = token()
-  const recent = token()
-  await mkdir(join(dir, old))
-  await mkdir(join(dir, recent))
-  const earlier = new Date(Date.now() - lifetime - 1)
-  await utimes(join(dir, old), earlier, earlier)
-  await store.sweep()
-  assert.deepEqual(await store.ids(), [recent])
-})
 
 test('both Zenodo inputs run through the mounted HTTP API on private copies', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'apb-'))
-  const server = await app(dir)
+  const socket = createServer().listen(0, '127.0.0.1')
+  await once(socket, 'listening')
+  const address = socket.address()
+  assert.ok(address && typeof address !== 'string')
+  socket.close()
+  await once(socket, 'close')
+  const url = 'http://127.0.0.1:' + address.port + '/prolfqua/api'
+  const server = spawn('Rscript', ['--vanilla', 'server.R', dir], {
+    env: { ...process.env, PORT: String(address.port) },
+    stdio: 'inherit'
+  })
   t.after(async () => {
-    server.close()
+    if (server.kill()) await once(server, 'exit')
     await rm(dir, { recursive: true, force: true })
   })
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const address = server.address()
-  assert.ok(address && typeof address !== 'string')
-  const url = 'http://127.0.0.1:' + address.port + '/prolfqua/api'
+  const deadline = Date.now() + 30_000
+  while (!(await fetch(url + '/examples').catch(() => null))) {
+    if (server.exitCode !== null || Date.now() > deadline) assert.fail('plumber2 failed to start')
+    await wait(100)
+  }
   const api = async (path: string, method = 'GET', data?: unknown, status = 200) => {
     const res = await fetch(url + path, { method, body: data ? JSON.stringify(data) : undefined })
     if (res.status !== status) assert.fail(path + ' ' + res.status + ' ' + (await res.text()))
     return res
   }
+  const page = await fetch(url.slice(0, -4))
+  assert.equal(page.status, 200)
+  assert.match(await page.text(), /src="\/prolfqua\/assets\//)
+  const methods = await (await api('/methods')).json()
+  assert.ok(methods.some((m: { name: string }) => m.name === 'lm_impute'))
+  const external = await fetch(url + '/workspaces?example=QExactive_MaxQuant', {
+    method: 'POST',
+    headers: { Origin: 'https://example.org' }
+  })
+  assert.equal(external.status, 403)
   const examples = await (await api('/examples')).json()
   assert.equal(examples.length, 2)
   for (const example of examples) {
     const source = 'examples/' + example.id + '/result.parquet/manifest.json'
     const before = await readFile(source)
     const ws: Workspace = await (await api('/workspaces?example=' + example.id, 'POST', undefined, 201)).json()
+    assert.deepEqual(ws.jobs, [])
     const path = '/workspaces/' + ws.id
     const a: Sample[] = await (await api(path + '/annotation')).json()
     assert.equal(a.length, example.runs)
@@ -70,10 +70,15 @@ test('both Zenodo inputs run through the mounted HTTP API on private copies', as
       settings: { level: 'protein', values: 'peptide', normalization: 'vsn', method: { name: 'lm_impute' } }
     }
     await api(path + '/dea/invalid', 'PUT', { ...request, contrasts: [{ name: 'bad', expression: 'fn()' }] }, 422)
+    const settings = { ...request.settings, method: { name: 'lm_impute', unknown: true } }
+    await api(path + '/dea/invalid', 'PUT', { ...request, settings }, 422)
     const fit = async (name: string) => {
       await api(path + '/dea/' + name, 'PUT', request, 202)
+      await api(path, 'DELETE', undefined, 409)
+      const timeout = Date.now() + 180_000
       let job: Job
       do {
+        if (Date.now() > timeout) assert.fail('Analysis timed out')
         await wait(500)
         const state: Workspace = await (await api(path)).json()
         job = state.jobs.find((j) => j.name === name)!
@@ -87,6 +92,8 @@ test('both Zenodo inputs run through the mounted HTTP API on private copies', as
     await fit('first')
     assert.deepEqual(await readFile(source), before)
     if (example.groups === 2) {
+      const csv = await fetch(url + path + '/annotation/csv', { method: 'POST', body: 'file,group\ns1,A\n' })
+      assert.deepEqual(await csv.json(), [{ file: 's1', group: 'A' }])
       await api(path + '/annotation', 'PUT', a.slice(1))
       assert.equal((await (await api(path + '/annotation/original')).json()).length, 6)
       request.samples = a.slice(1)
@@ -94,12 +101,15 @@ test('both Zenodo inputs run through the mounted HTTP API on private copies', as
       await fit('second')
       const comparison = await (await api(path + '/comparison?dea=first,second')).json()
       assert.ok(comparison.coverage.length && comparison.conflicts.length && comparison.aligned.length)
+      const book = await api(path + '/comparison/xlsx?dea=first,second')
+      assert.match(book.headers.get('Content-Disposition')!, /comparison.xlsx/)
+      assert.equal(Buffer.from(await book.arrayBuffer()).subarray(0, 2).toString(), 'PK')
       for (const field of ['annotation.tsv', 'settings.yaml', 'record.json', 'xlsx', 'h5ad']) {
         assert.ok((await (await api(path + '/dea/first/' + field)).arrayBuffer()).byteLength > 0)
       }
       const archive = await (await api(path + '/download')).arrayBuffer()
       const uploaded = await fetch(url + '/workspaces', { method: 'POST', body: archive })
-      assert.equal(uploaded.status, 201)
+      if (uploaded.status !== 201) assert.fail(await uploaded.text())
       const restored: Workspace = await uploaded.json()
       assert.deepEqual(restored.jobs.map((j) => j.rows).sort(), [5823, 6361])
       const kept = await (await api('/workspaces/' + restored.id + '/dea/second/request')).json()

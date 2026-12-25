@@ -1,0 +1,192 @@
+fail <- function(status, message) {
+  stop(structure(list(message = message, call = NULL, status = status), class = c("http_error", "error", "condition")))
+}
+
+reply <- function(response, value, status = 200L) {
+  response$status <- status
+  response$type <- "application/json"
+  response$body <- as.character(jsonlite::toJSON(value, auto_unbox = TRUE, digits = NA, null = "null", na = "null"))
+}
+
+send_file <- function(response, path, name = NULL) {
+  if (!file.exists(path)) {
+    fail(404L, "File not found.")
+  }
+  if (is.null(name)) {
+    response$file <- path
+  } else {
+    response$attach(path, filename = name)
+  }
+}
+
+download <- function(response, name, generate) {
+  path <- tempfile(fileext = paste0(".", tools::file_ext(name)))
+  # httpuv streams files after the handler returns.
+  on.exit(later::later(function() unlink(path), 60))
+  generate(path)
+  send_file(response, path, name)
+}
+
+small_body <- function(request) {
+  bytes <- request$body_raw
+  if (length(bytes) > 4e6) {
+    fail(413L, "Request exceeds 4 MB.")
+  }
+  bytes
+}
+
+parse_body <- function(request) jsonlite::parse_json(rawToChar(small_body(request)))
+
+import_annotation <- function(request, ext) {
+  if (!ext %in% c("tsv", "csv", "xlsx")) {
+    fail(422L, "Expected a CSV, TSV or XLSX annotation.")
+  }
+  path <- tempfile(fileext = paste0(".", ext))
+  on.exit(unlink(path))
+  writeBin(small_body(request), path)
+  rows <- prolfquapb:::.read_table(path)
+  if (!"file" %in% names(rows)) {
+    stop("Include a file column in the annotation.")
+  }
+  rows[is.na(rows)] <- ""
+  rows
+}
+
+analysis_file <- function(response, root, name, field) {
+  folder <- file.path(root, "jobs", name)
+  path <- file.path(root, "result.parquet")
+  if (field == "contrasts") {
+    send_file(response, file.path(folder, "contrasts.parquet"))
+  } else if (field == "request") {
+    send_file(response, file.path(folder, "request.json"))
+  } else if (field %in% c("settings.yaml", "annotation.tsv", "record.json")) {
+    send_file(response, file.path(path, "prolfquapb", name, field), paste0(name, "-", field))
+  } else if (field %in% c("xlsx", "h5ad")) {
+    download(response, paste0(name, ".", field), function(out) export_dea(path, name, out))
+  } else {
+    fail(404L, "File not found.")
+  }
+}
+
+make_api <- function(base, port) {
+  queue <- fit_queue(base)
+  methods <- method_catalog()
+  app <- api(doc_type = NULL, host = "127.0.0.1", port = port, max_request_size = size_limit)
+  api_statics(app, "/prolfqua/assets", "dist/assets")
+  route <- function(verb, path, handler, idle = FALSE) {
+    force(handler)
+    force(idle)
+    serve <- function(request, response, query, body, server, client_id, ...) {
+      response$set_header("Cache-Control", "no-store")
+      response$set_header("Referrer-Policy", "no-referrer")
+      response$set_header("X-Content-Type-Options", "nosniff")
+      tryCatch(
+        {
+          origin <- request$get_header("Origin")
+          host <- request$get_header("Host")
+          if (length(origin) && !origin %in% paste0(c("http://", "https://"), host)) {
+            fail(403L, "Use the application on the same host.")
+          }
+          params <- list(...)
+          root <- NULL
+          if (!is.null(params$id)) {
+            if (!grepl("^[a-f0-9]{48}$", params$id)) {
+              fail(404L, "Workspace not found.")
+            }
+            root <- file.path(base, params$id)
+            if (!dir.exists(root) || expired(root)) {
+              fail(404L, "Workspace not found.")
+            }
+            if (!is.null(params$name) && !valid_name(params$name)) {
+              fail(422L, "Invalid analysis name.")
+            }
+            if (idle && queue$busy(root)) {
+              fail(409L, "Wait for the analysis to finish.")
+            }
+            Sys.setFileTime(root, Sys.time())
+          }
+          handler(request, response, root, params)
+        },
+        error = function(e) {
+          status <- if (inherits(e, "http_error")) e$status else 422L
+          reply(response, list(error = conditionMessage(e)), status)
+        }
+      )
+      NULL
+    }
+    verb(app, paste0("/prolfqua", path), serve, serializers = NULL, parsers = NULL)
+  }
+
+  route(api_get, "", function(req, res, ...) send_file(res, "dist/index.html"))
+  route(api_get, "/api/examples", function(req, res, ...) send_file(res, "examples/index.json"))
+  route(api_get, "/api/methods", function(req, res, ...) reply(res, unname(methods)))
+  route(api_post, "/api/workspaces", function(req, res, ...) {
+    reply(res, create_workspace(base, req$query$example, req), 201L)
+  })
+
+  workspace <- function(verb, suffix, handler, idle = FALSE) {
+    route(verb, paste0("/api/workspaces/<id>", suffix), handler, idle)
+  }
+  workspace(api_get, "", function(req, res, root, ...) reply(res, describe(root)))
+  workspace(
+    api_delete,
+    "",
+    function(req, res, root, ...) {
+      unlink(root, recursive = TRUE)
+      reply(res, list(deleted = TRUE))
+    },
+    idle = TRUE
+  )
+  workspace(api_get, "/plots/qc", function(req, res, root, ...) send_file(res, file.path(root, "plots.json")))
+  workspace(api_get, "/annotation", function(req, res, root, ...) send_file(res, file.path(root, "annotation.json")))
+  workspace(api_get, "/annotation/original", function(req, res, root, ...) {
+    send_file(res, file.path(root, "original.json"))
+  })
+  workspace(api_put, "/annotation", function(req, res, root, ...) {
+    rows <- parse_body(req)
+    validate_samples(Filter(function(row) !is.null(row$file) && nzchar(row$file), rows), root)
+    write_state(file.path(root, "annotation.json"), rows)
+    reply(res, rows)
+  })
+  workspace(api_post, "/annotation/<ext>", function(req, res, root, params) {
+    reply(res, import_annotation(req, params$ext))
+  })
+  workspace(
+    api_put,
+    "/dea/<name>",
+    function(req, res, root, params) {
+      input <- validate_fit(parse_body(req), root, methods)
+      reply(res, queue$submit(root, params$name, input), 202L)
+    },
+    idle = TRUE
+  )
+  workspace(
+    api_delete,
+    "/dea/<name>",
+    function(req, res, root, params) {
+      remove_analysis(root, params$name)
+      reply(res, list(deleted = TRUE))
+    },
+    idle = TRUE
+  )
+  workspace(api_get, "/dea/<name>/<field>", function(req, res, root, params) {
+    analysis_file(res, root, params$name, params$field)
+  })
+  workspace(api_get, "/comparison", function(req, res, root, ...) {
+    reply(res, comparison(root, req$query$dea))
+  })
+  workspace(api_get, "/comparison/xlsx", function(req, res, root, ...) {
+    download(res, "comparison.xlsx", function(out) writexl::write_xlsx(comparison(root, req$query$dea), out))
+  })
+  workspace(
+    api_get,
+    "/download",
+    function(req, res, root, ...) {
+      download(res, "result.parquet.zip", function(out) {
+        zip::zip(out, "result.parquet", root = root, mode = "mirror", compression_level = 1)
+      })
+    },
+    idle = TRUE
+  )
+  app
+}

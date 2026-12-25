@@ -8,17 +8,19 @@ Install the checkout of [apbCatalogR](https://github.com/anndata-omics-bridge/ap
 
 ### Browser
 
-The [TypeScript app](web) uses the same R functions as the CLI. It needs Node 20.19 or newer, the system zip command, the R packages above including prolfqua with `facade_schema()`, and the benchmark's staged [APB inputs](../prolfquabenchmark/results/zenodo_benchmark/inputs). Install exploreDE for H5AD downloads.
+The [plumber2 server](web/server.R) serves the [TypeScript UI](web/src) and calls the same prolfquapb functions as the CLI. Install the R packages above, including prolfqua with `facade_schema()`, plus plumber2 (at least 0.2.0), jsonvalidate, later, openssl, processx and zip (at least 2.3.3). Install exploreDE for H5AD downloads.
+
+Build the UI with Node 20.19 or newer. The example preparation step requires the benchmark's converted [APB inputs](../prolfquabenchmark/results/zenodo_benchmark/inputs).
 
 ```sh
 cd web
 npm ci
 npm run examples
 npm run build
-npm start
+Rscript --vanilla server.R
 ```
 
-Open [prolfqua locally](http://127.0.0.1:8771/prolfqua). On subsequent starts run `npm start` from the same directory. The Node server listens on loopback and queues background R processes. A workspace accepts one fit at a time. Keep its link private. Anyone who can reach the server and has the link can edit or delete the workspace. Inactive workspaces expire after 30 days.
+Open [prolfqua locally](http://127.0.0.1:8771/prolfqua). On subsequent starts run `Rscript --vanilla server.R` from the same directory. The server listens on loopback, handles requests at `/prolfqua/api` and runs one fit at a time in a background R process. Keep each workspace link private. Anyone who can reach the server and has the link can edit or delete the workspace. Inactive workspaces expire after 30 days.
 
 The [example preparation script](web/examples.R) copies the converted benchmark results once. Run it again when the inputs change. Each click opens a new working copy.
 

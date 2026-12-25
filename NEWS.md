@@ -10,3 +10,4 @@
 * When several annotation fields match group or subject, the template now leaves that column blank so you can choose its values.
 * Open a private working copy of Q Exactive or IonStar from the Zenodo benchmark inputs, or upload an APB ZIP. Workspaces keep named analyses, support downloads and expire after 30 days of inactivity.
 * In the browser, edit groups and contrasts, review sample quality, run models, inspect volcano plots and compare analyses. Uploading a downloaded APB ZIP restores the saved fits.
+* Serve the TypeScript UI and REST API at `/prolfqua` with plumber2. After building the UI, start the app directly from R. Existing workspace links still work.
