@@ -217,5 +217,15 @@ make_api <- function(base, port) {
     },
     idle = TRUE
   )
+  # Unmatched methods and paths bypass serve(). Keep API errors in JSON, without echoing private URLs.
+  app$on("request", function(request, ...) {
+    response <- request$respond()
+    if (startsWith(request$path, "/prolfqua/api/") && response$status == 404L && identical(response$body, "")) {
+      message <- paste0("No matching API route. The server received ", toupper(request$method), ".")
+      response$set_header("Cache-Control", "no-store")
+      reply(response, list(error = message), 404L)
+    }
+    NULL
+  })
   app
 }

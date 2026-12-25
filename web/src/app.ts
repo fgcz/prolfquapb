@@ -55,7 +55,7 @@ class ProlfquaApp extends LitElement {
   private impute = false
   private previews = new Map<Normalization, Preview>()
   private preparing = ''
-  private previewError = ''
+  private previewFailure?: { message: string; calibration: boolean; pending?: string }
   private generation = 0
   private selected = ''
   private result: Result[] = []
@@ -92,11 +92,11 @@ class ProlfquaApp extends LitElement {
     window.addEventListener('hashchange', () => location.reload())
     void this.task('', async () => {
       ;[this.examples, this.methods] = await Promise.all([
-        get<Example[]>(api + '/examples'),
-        get<Method[]>(api + '/methods')
+        get<Example[]>('Load benchmarks', api + '/examples'),
+        get<Method[]>('Load methods', api + '/methods')
       ])
       const id = location.hash.slice(1)
-      if (id) await this.open(await get<Workspace>(workspaces + '/' + id))
+      if (id) await this.open(await get<Workspace>('Open workspace', workspaces + '/' + id))
     })
   }
 
@@ -118,9 +118,9 @@ class ProlfquaApp extends LitElement {
   private async open(ws: Workspace) {
     const path = workspaces + '/' + ws.id
     const [original, samples, qc] = await Promise.all([
-      get<Sample[]>(path + '/annotation/original'),
-      get<Sample[]>(path + '/annotation'),
-      get<QC>(path + '/plots/qc')
+      get<Sample[]>('Read original samples', path + '/annotation/original'),
+      get<Sample[]>('Read sample annotation', path + '/annotation'),
+      get<QC>('Read sample quality', path + '/plots/qc')
     ])
     this.original = original
     const design = importTable(samples, original)
@@ -145,7 +145,12 @@ class ProlfquaApp extends LitElement {
     await this.task(label, async () => {
       if (input instanceof File && input.size > 2_000_000_000) throw Error('Upload a ZIP up to 2 GB.')
       const url = input instanceof File ? workspaces : workspaces + '?example=' + input.id
-      const ws = await get<Workspace>(url, 'POST', input instanceof File ? input : undefined)
+      const ws = await get<Workspace>(
+        input instanceof File ? 'Upload APB' : 'Open benchmark',
+        url,
+        'POST',
+        input instanceof File ? input : undefined
+      )
       await this.open(ws)
       history.pushState(null, '', base + '#' + ws.id)
     })
@@ -160,7 +165,7 @@ class ProlfquaApp extends LitElement {
     this.poll = window.setTimeout(async () => {
       try {
         const name = this.active?.name
-        this.ws = await get<Workspace>(this.path)
+        this.ws = await get<Workspace>('Read workspace', this.path)
         this.requestUpdate()
         if (this.active) this.watch()
         else if (name && this.tab === 'Results' && this.selected === name) await this.show(name)
@@ -181,7 +186,8 @@ class ProlfquaApp extends LitElement {
     this.error = ''
     this.requestUpdate()
     if (tab === 'Normalization') {
-      await this.prepare()
+      if (this.previewFailure) await this.draw()
+      else await this.prepare()
     } else if (tab === 'Results') {
       await this.show(this.selected || this.active?.name || this.complete.at(-1)?.name || '')
     } else if (tab === 'Overview') {
@@ -249,7 +255,7 @@ class ProlfquaApp extends LitElement {
 
   private save() {
     return this.task('Saving…', async () => {
-      await get(this.path + '/annotation', 'PUT', editableRows(this.samples, this.custom))
+      await get('Save annotation', this.path + '/annotation', 'PUT', editableRows(this.samples, this.custom))
       this.changed = false
       this.notice = 'Sample annotation saved.'
     })
@@ -257,25 +263,25 @@ class ProlfquaApp extends LitElement {
   private run() {
     void this.task('Submitting…', async () => {
       const request = { samples: this.samples, contrasts: this.planned, settings: this.settings }
-      const job = await get<Job>(this.path + '/dea/' + encodeURIComponent(this.name), 'PUT', request)
+      const job = await get<Job>('Run analysis', this.path + '/dea/' + encodeURIComponent(this.name), 'PUT', request)
       this.ws!.jobs.push(job)
       this.selected = job.name
       this.name = this.nextName()
       this.watch()
-      await get(this.path + '/annotation', 'PUT', editableRows(this.samples, this.custom))
+      await get('Save annotation', this.path + '/annotation', 'PUT', editableRows(this.samples, this.custom))
       this.changed = false
       await this.navigate('Results')
     })
   }
   private compare() {
     void this.task('Comparing analyses…', async () => {
-      this.comparison = await get<Comparison>(this.path + '/comparison?dea=' + this.pair.join(','))
+      this.comparison = await get<Comparison>('Compare analyses', this.path + '/comparison?dea=' + this.pair.join(','))
       await this.draw()
     })
   }
   private resetPreview() {
     this.previews.clear()
-    this.previewError = ''
+    this.previewFailure = undefined
     this.generation++
   }
   private edit() {
@@ -298,6 +304,7 @@ class ProlfquaApp extends LitElement {
   private importDesign(file: File) {
     void this.task('Reading annotation…', async () => {
       const rows = await get<Sample[]>(
+        'Import annotation',
         this.path + '/annotation/' + file.name.split('.').pop()!.toLowerCase(),
         'POST',
         file
@@ -311,8 +318,8 @@ class ProlfquaApp extends LitElement {
   private removeAnalysis(name: string) {
     if (!confirm('Permanently remove ' + name + ' and its result tables?')) return
     void this.task('Removing analysis…', async () => {
-      await get(this.path + '/dea/' + name, 'DELETE')
-      this.ws = await get<Workspace>(this.path)
+      await get('Delete analysis', this.path + '/dea/' + name, 'DELETE')
+      this.ws = await get<Workspace>('Read workspace', this.path)
       this.comparison = undefined
       this.pair = []
       this.selected = ''
@@ -323,6 +330,7 @@ class ProlfquaApp extends LitElement {
   private newAnalysis(name: string) {
     void this.task('Loading design…', async () => {
       const input = await get<{ samples: Sample[]; contrasts: Contrast[]; settings: Settings }>(
+        'Read analysis design',
         this.path + '/dea/' + name + '/request'
       )
       this.samples = input.samples
@@ -863,9 +871,9 @@ class ProlfquaApp extends LitElement {
     return groups(this.samples).length >= 2 && this.samples.every((r) => r.group.trim())
   }
 
-  private async prepare(calibration = false) {
+  private async prepare(calibration = false, pending?: string) {
     if (this.preparing || !this.groupReady || this.active) return
-    this.previewError = ''
+    this.previewFailure = undefined
     if (this.preview && (!calibration || this.preview.check?.null)) {
       await this.draw()
       return
@@ -873,26 +881,54 @@ class ProlfquaApp extends LitElement {
     const { values, normalization } = this.settings
     const version = this.generation
     const path = this.path + '/plots/normalization'
+    const action = calibration ? 'null-split check' : 'normalization'
     this.preparing = calibration ? 'Testing within-group splits…' : 'Preparing ' + normalLabels[normalization] + '…'
     this.requestUpdate()
     try {
-      let job = await get<PreviewJob>(path, 'POST', { samples: this.samples, values, normalization, calibration })
+      const poll = (id: string) => get<PreviewJob>('Read ' + action, path + '/' + id)
+      let job = pending
+        ? await poll(pending)
+        : await get<PreviewJob>('Start ' + action, path, 'POST', {
+            samples: this.samples,
+            values,
+            normalization,
+            calibration
+          })
       while (job.state === 'queued' || job.state === 'running') {
+        pending = job.name
         await new Promise((resolve) => setTimeout(resolve, 600))
-        job = await get<PreviewJob>(path + '/' + job.name)
+        job = await poll(pending)
       }
+      pending = undefined
       if (job.state === 'failed') throw Error(job.error)
       if (version === this.generation) this.previews.set(normalization, job.preview!)
     } catch (error) {
-      if (version === this.generation) this.previewError = (error as Error).message
+      if (version === this.generation) {
+        this.previewFailure = { message: (error as Error).message, calibration, pending }
+      }
     } finally {
       this.preparing = ''
       this.requestUpdate()
     }
     if (this.tab === 'Normalization') {
       if (version !== this.generation) await this.prepare()
-      else if (this.preview) await this.draw()
+      else if (this.previewFailure) {
+        await this.updateComplete
+        this.querySelector('.preview-error')?.scrollIntoView({ block: 'nearest' })
+      } else await this.draw()
     }
+  }
+
+  private previewAlert() {
+    const failure = this.previewFailure!
+    const label =
+      (failure.pending ? 'Resume ' : 'Retry ') + (failure.calibration ? 'null-split check' : 'normalization')
+    return html`<div class="line status error preview-error">
+      <span role="alert">${failure.message}</span>
+      <button ?disabled=${!!this.active} @click=${() => this.prepare(failure.calibration, failure.pending)}>
+        ${label}
+      </button>
+    </div>`
   }
 
   private diagnosticsPanel(preview: Preview) {
@@ -1018,13 +1054,18 @@ class ProlfquaApp extends LitElement {
     return html`<section class="panel">
       <div class="line">
         <h2>Normalization checks</h2>
-        <button
-          ?disabled=${!!this.preparing || !canSplit || !!this.active || !!this.preview?.check?.null}
-          @click=${() => this.prepare(true)}
-        >
-          ${this.preparing ? 'Checking…' : 'Run null-split check'}
-        </button>
+        ${
+          this.previewFailure?.calibration
+            ? nothing
+            : html`<button
+                ?disabled=${!!this.preparing || !canSplit || !!this.active || !!this.preview?.check?.null}
+                @click=${() => this.prepare(true)}
+              >
+                ${this.preparing ? 'Checking…' : 'Run null-split check'}
+              </button>`
+        }
       </div>
+      ${this.previewFailure?.calibration ? this.previewAlert() : nothing}
       <p class="muted">
         Choose another normalization above to compare it on the same input. Group variance uses up to 1,000 randomly
         selected features before aggregation. Check replicate variability as well as the group share.
@@ -1113,16 +1154,15 @@ class ProlfquaApp extends LitElement {
         ${
           !this.groupReady
             ? html`<p class="warning">Assign all included runs to at least two groups in Overview.</p>`
-            : this.preparing
+            : this.preparing && !selected
               ? html`<div role="status" class="status pending">${this.preparing}</div>`
               : this.active
                 ? html`<p>Wait for the current analysis to finish before requesting a preview.</p>`
-                : this.previewError || !selected
-                  ? html`<div class="line">
-                      <span role="alert" class="error">${this.previewError}</span>
-                      <button @click=${() => this.prepare()}>Preview normalization</button>
-                    </div>`
-                  : nothing
+                : this.previewFailure && !this.previewFailure.calibration
+                  ? this.previewAlert()
+                  : !selected
+                    ? html`<button @click=${() => this.prepare()}>Preview normalization</button>`
+                    : nothing
         }
       </section>
       ${selected ? html`${this.diagnosticsPanel(selected)}${this.comparisonChecks()}` : nothing}
@@ -1198,7 +1238,7 @@ class ProlfquaApp extends LitElement {
             @click=${() => {
               if (confirm('Delete this workspace and all its analyses permanently?')) {
                 void this.task('Deleting…', async () => {
-                  await get(this.path, 'DELETE')
+                  await get('Delete workspace', this.path, 'DELETE')
                   location.assign(base)
                 })
               }

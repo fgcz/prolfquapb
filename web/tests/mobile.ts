@@ -84,3 +84,65 @@ test('the normalization preview retains original run numbers and passes the sele
   await page.getByRole('button', { name: 'Run analysis', exact: true }).waitFor()
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
 })
+
+test('empty and malformed benchmark replies identify the operation and HTTP status', async (t) => {
+  const base = await startServer(t)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true })
+  await page.goto(base)
+  for (const [status, body, detail] of [
+    [200, '', 'empty response'],
+    [404, '', 'empty response'],
+    [502, '<html>private data</html>', 'invalid JSON'],
+    [200, '{"private data":', 'invalid JSON'],
+    [422, '{"error":"Unknown example."}', 'Unknown example.']
+  ] as const) {
+    await page.route('**/workspaces?example=*', (r) => r.fulfill({ status, body }), { times: 1 })
+    await page.getByRole('button', { name: /IonStar/ }).tap()
+    const error = page.locator('.status.error')
+    await inView(error)
+    const message = await error.innerText()
+    assert.match(message, /Open benchmark/)
+    assert.ok(message.includes('POST') && message.includes(String(status)), message)
+    assert.ok(message.includes(detail), message)
+    assert.doesNotMatch(message, /private data|\/workspaces|[a-f0-9]{48}/)
+  }
+})
+
+test('a failed null split retries calibration and a lost poll resumes the same job', async (t) => {
+  const base = await startServer(t)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true })
+  page.setDefaultTimeout(45000)
+  await page.goto(base)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await page.getByRole('button', { name: /Q Exactive/ }).tap()
+  await button('Normalization').tap()
+  await page.locator('.diagnostic-plot .main-svg').first().waitFor()
+  const path = '**/plots/normalization'
+  const submissions: boolean[] = []
+  const polls: string[] = []
+  page.on('request', (r) => {
+    if (r.url().endsWith('/plots/normalization')) submissions.push(JSON.parse(r.postData()!).calibration)
+    else if (r.url().includes('/plots/normalization/')) polls.push(r.url())
+  })
+  await page.route(path, (r) => r.fulfill({ status: 502, body: '' }), { times: 1 })
+  await button('Run null-split check').tap()
+  const alert = page.getByRole('alert')
+  await inView(alert)
+  assert.match(await alert.innerText(), /null-split.*POST.*502/i)
+  assert.deepEqual(submissions, [true])
+  await page.route(path + '/*', (r) => r.fulfill({ status: 200, body: '' }), { times: 1 })
+  await button('Retry null-split check').tap()
+  await inView(alert.filter({ hasText: 'GET' }))
+  assert.doesNotMatch(await alert.innerText(), /[0-9a-f]{48}/)
+  assert.deepEqual(submissions, [true, true])
+  assert.equal(polls.length, 1)
+  await button('Resume null-split check').tap()
+  await page.locator('[data-label="Splits"]').filter({ hasText: '9' }).waitFor()
+  assert.deepEqual(submissions, [true, true])
+  assert.equal(new Set(polls).size, 1)
+  assert.ok(polls.length > 1)
+})

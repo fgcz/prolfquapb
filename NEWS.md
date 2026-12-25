@@ -15,3 +15,5 @@
 * Opening a benchmark keeps progress and errors in view on phones. The workspace opens at the sample list, and Back returns to the examples.
 * Review sample labels, per-run counts and detection patterns in Overview. Preview VSN, robust scaling, low-CV robust scaling or log2 in Normalization, then fit and compare analyses in Differential expression.
 * Compare intensity distributions, variability and group variance, and run an optional null-split check. Sample-specific filling for the heatmap and PCA leaves the measurements used for testing unchanged.
+* Empty or unreadable replies now identify the operation and HTTP status. An unmatched API request reports the method the server received.
+* Failed null-split checks show an error and retry control beside the check. If only the status request failed, resume the existing job without submitting another one.
