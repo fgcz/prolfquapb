@@ -35,6 +35,8 @@ The sample QC plots show all runs before exclusions. PCA uses features observed 
 
 Run `npm test` after staging the examples. The HTTP tests fit both datasets on temporary copies, compare repeated analyses, export and restore a ZIP, and check that deleting one analysis leaves the other available.
 
+For the mobile browser tests, run `npx playwright install chromium webkit` once, then `npm run build` and `npm run test:mobile` from [web](web). The tests use temporary workspaces and check benchmark taps, a failed request, retry and Back in both browsers.
+
 ### Docker
 
 The [Docker workflow](.github/workflows/docker.yml) builds native Linux ARM64 and AMD64 images. Pull requests run the build and tests. On main, version tags and manual runs, CI publishes both architectures to GHCR under `sha-<full commit>`. A version tag also names the combined image. The workflow summary gives its digest. The [Dockerfile](Dockerfile) pins the three GitHub package revisions and labels the image with them.

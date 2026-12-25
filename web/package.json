@@ -10,7 +10,8 @@
     "start": "Rscript --vanilla server.R",
     "check": "tsc --noEmit",
     "build": "npm run check && vite build",
-    "test": "Rscript --vanilla tests/server.R && tsx --test tests/*.test.ts"
+    "test": "Rscript --vanilla tests/server.R && tsx --test tests/*.test.ts",
+    "test:mobile": "tsx --test tests/mobile.ts"
   },
   "dependencies": {
     "hyparquet": "1.31.1",
@@ -23,6 +24,7 @@
     "@types/node": "24.13.6",
     "@types/plotly.js": "3.0.14",
     "@types/tabulator-tables": "6.3.6",
+    "playwright": "1.59.1",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.3.0"

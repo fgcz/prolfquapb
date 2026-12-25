@@ -1,42 +1,19 @@
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
-import { createServer } from 'node:net'
-import { spawn } from 'node:child_process'
+import { startServer } from './server.ts'
 import type { Job, Workspace, Sample } from '../src/types.ts'
 
 test('both Zenodo inputs run through the mounted HTTP API on private copies', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'apb-'))
-  const socket = createServer().listen(0, '127.0.0.1')
-  await once(socket, 'listening')
-  const address = socket.address()
-  assert.ok(address && typeof address !== 'string')
-  socket.close()
-  await once(socket, 'close')
-  const url = 'http://127.0.0.1:' + address.port + '/prolfqua/api'
-  const server = spawn('Rscript', ['--vanilla', 'server.R', dir], {
-    env: { ...process.env, PORT: String(address.port) },
-    stdio: 'inherit'
-  })
-  t.after(async () => {
-    if (server.kill()) await once(server, 'exit')
-    await rm(dir, { recursive: true, force: true })
-  })
-  const deadline = Date.now() + 30_000
-  while (!(await fetch(url + '/examples').catch(() => null))) {
-    if (server.exitCode !== null || Date.now() > deadline) assert.fail('plumber2 failed to start')
-    await wait(100)
-  }
+  const pageUrl = await startServer(t)
+  const url = pageUrl + '/api'
   const api = async (path: string, method = 'GET', data?: unknown, status = 200) => {
     const res = await fetch(url + path, { method, body: data ? JSON.stringify(data) : undefined })
     if (res.status !== status) assert.fail(path + ' ' + res.status + ' ' + (await res.text()))
     return res
   }
-  const page = await fetch(url.slice(0, -4))
+  const page = await fetch(pageUrl)
   assert.equal(page.status, 200)
   assert.match(await page.text(), /src="\/prolfqua\/assets\//)
   const methods = await (await api('/methods')).json()

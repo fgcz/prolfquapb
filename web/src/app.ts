@@ -114,7 +114,7 @@ class ProlfquaApp extends LitElement {
     this.qc = qc
     this.name = this.nextName()
     if (!ws.levels.peptide && !ws.levels.peptidoform_ion) this.settings.values = 'protein'
-    history.replaceState(null, '', base + '#' + ws.id)
+    document.title = ws.label + ' · prolfqua'
     if (this.active) this.watch()
   }
   private nextName() {
@@ -122,13 +122,21 @@ class ProlfquaApp extends LitElement {
     while (this.ws!.jobs.some((j) => j.name === 'analysis_' + n)) n++
     return 'analysis_' + n
   }
-  private create(input: File | Example) {
+  private async create(input: File | Example) {
     if (this.busy) return
-    void this.task('Preparing the workspace…', async () => {
+    const label = input instanceof File ? 'Preparing the workspace…' : 'Opening ' + input.label + '…'
+    await this.task(label, async () => {
       if (input instanceof File && input.size > 2_000_000_000) throw Error('Upload a ZIP up to 2 GB.')
       const url = input instanceof File ? workspaces : workspaces + '?example=' + input.id
-      await this.open(await get<Workspace>(url, 'POST', input instanceof File ? input : undefined))
+      const ws = await get<Workspace>(url, 'POST', input instanceof File ? input : undefined)
+      await this.open(ws)
+      history.pushState(null, '', base + '#' + ws.id)
     })
+    if (this.ws) {
+      await this.updateComplete
+      window.scrollTo(0, 0)
+      this.querySelector<HTMLElement>('.workspace h1')?.focus({ preventScroll: true })
+    }
   }
   private watch() {
     window.clearTimeout(this.poll)
@@ -339,7 +347,7 @@ class ProlfquaApp extends LitElement {
         </section>
         <section class="panel examples">
           <h2>Try benchmark data</h2>
-          <p class="muted">Each example opens a fresh copy with sample groups assigned.</p>
+          <p class="muted">Choose Q Exactive or IonStar to open a fresh copy with sample groups assigned.</p>
           ${this.examples.map(
             (ex) =>
               html`<article>
@@ -811,7 +819,7 @@ class ProlfquaApp extends LitElement {
     return html`<main>
       <div class="line workspace">
         <div>
-          <h1>${ws.label}</h1>
+          <h1 tabindex="-1">${ws.label}</h1>
           <span class="muted"
             >${ws.runs} runs ${ws.levels.peptide ? ' · ' + format(ws.levels.peptide) + ' peptides' : ''}
             ${ws.levels.protein ? ' · ' + format(ws.levels.protein) + ' proteins' : ''}</span
