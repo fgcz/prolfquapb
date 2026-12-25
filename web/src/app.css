@@ -69,7 +69,7 @@ p { margin:12px 0 }
 .privacy { color:var(--muted); font-size:14px; margin-top:24px; gap:8px }
 .privacy strong { color:#334b61; font-weight:620 }
 .status { padding:12px 18px; margin-top:15px; background:#e0f2ec; border-radius:7px; overflow-wrap:anywhere }
-.status:has(+ .home) { position:sticky; top:0; z-index:1 }
+.status.pending,.status.error { position:sticky; top:0; z-index:20 }
 .status.error { background:#fde5e5 }
 .status.pending { background:#e1effc }
 .pending:before { content:''; display:inline-block; margin-right:10px; width:12px; height:12px; border-radius:50%;
@@ -199,3 +199,6 @@ dialog::backdrop { background:#152e46aa }
   .checks td { display:flex; justify-content:space-between; gap:5px }
   .checks td:before { content:attr(data-label); color:var(--muted); white-space:normal; text-align:left }
 }
+.catalog { overflow-y:auto; max-height:440px; padding:0 4px 4px; margin-inline:-4px }
+.status progress { display:block; width:100%; height:9px; margin-top:8px; accent-color:var(--blue) }
+@media (prefers-reduced-motion: reduce) { .pending:before { animation:none } }

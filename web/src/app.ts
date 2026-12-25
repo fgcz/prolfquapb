@@ -3,7 +3,7 @@ import { live } from 'lit/directives/live.js'
 import './app.css'
 import './attribution.ts'
 import { sampleLabel, sampleColor } from './labels.ts'
-import { api, base, get, readTable, workspaces } from './api.ts'
+import { api, base, get, prepareExample, readTable, uploadAPB, workspaces } from './api.ts'
 import { contrasts, designTable, editableRows, groups, importTable, term } from './design.ts'
 import { normalizations, type Normalization, type Preview, type PreviewJob } from './types.ts'
 import type {
@@ -21,6 +21,11 @@ import type {
 } from './types.ts'
 
 const format = (n: number) => n.toLocaleString('en-US')
+function exampleSize({ levels }: Example) {
+  if (levels.protein) return format(levels.protein) + ' proteins'
+  if (levels.peptide) return format(levels.peptide) + ' peptides'
+  return format(levels.peptidoform_ion) + ' ions'
+}
 const value = (e: Event) => (e.target as HTMLInputElement).value
 const links = ['Overview', 'Normalization', 'Differential expression']
 const analyses = ['New analysis', 'Results', 'Compare']
@@ -60,6 +65,8 @@ class ProlfquaApp extends LitElement {
     method: { name: 'lm_impute' }
   }
   private busy = ''
+  private fraction?: number
+  private drawing?: number
   private error = ''
   private notice = ''
   private tab = 'Overview'
@@ -103,7 +110,7 @@ class ProlfquaApp extends LitElement {
   connectedCallback() {
     super.connectedCallback()
     window.addEventListener('hashchange', () => location.reload())
-    void this.task('', async () => {
+    void this.task(location.hash ? 'Opening workspace…' : 'Loading benchmarks…', async () => {
       ;[this.examples, this.methods] = await Promise.all([
         get<Example[]>('Load benchmarks', api + '/examples'),
         get<Method[]>('Load methods', api + '/methods')
@@ -124,6 +131,7 @@ class ProlfquaApp extends LitElement {
       this.error = (err as Error).message
     } finally {
       this.busy = ''
+      this.fraction = undefined
       this.requestUpdate()
     }
   }
@@ -153,18 +161,34 @@ class ProlfquaApp extends LitElement {
     while (this.ws!.jobs.some((j) => j.name === 'analysis_' + n)) n++
     return 'analysis_' + n
   }
+  private progress(label: string, loaded?: number, total?: number) {
+    this.fraction = total && loaded !== undefined ? loaded / total : undefined
+    this.busy = this.fraction === undefined ? label : label + ' · ' + Math.floor(this.fraction * 100) + '%'
+    this.requestUpdate()
+  }
+
   private async create(input: File | Example) {
     if (this.busy) return
-    const label = input instanceof File ? 'Preparing the workspace…' : 'Opening ' + input.label + '…'
+    const label = input instanceof File ? 'Uploading APB…' : 'Opening ' + input.label + '…'
     await this.task(label, async () => {
       if (input instanceof File && input.size > 2_000_000_000) throw Error('Upload a ZIP up to 2 GB.')
-      const url = input instanceof File ? workspaces : workspaces + '?example=' + input.id
-      const ws = await get<Workspace>(
-        input instanceof File ? 'Upload APB' : 'Open benchmark',
-        url,
-        'POST',
-        input instanceof File ? input : undefined
-      )
+      let ws: Workspace
+      if (input instanceof File) {
+        ws = await uploadAPB<Workspace>(input, (bytes, total) => {
+          if (bytes === total) this.progress('Inspecting APB and calculating sample quality…')
+          else this.progress(label, bytes, total)
+        })
+      } else {
+        if (input.archive) {
+          await prepareExample(input.id, (state) => {
+            if (state.state === 'downloading') this.progress('Downloading ' + input.label, state.bytes, state.total)
+            else this.progress('Verifying ' + input.label + '…')
+          })
+          this.progress(label)
+        }
+        ws = await get<Workspace>('Open benchmark', workspaces + '?example=' + input.id, 'POST')
+      }
+      this.progress('Loading samples and quality plots…')
       await this.open(ws)
       history.pushState(null, '', base + '#' + ws.id)
     })
@@ -213,6 +237,22 @@ class ProlfquaApp extends LitElement {
   }
   private async draw() {
     const rev = ++this.revision
+    const timer = window.setTimeout(() => {
+      if (rev !== this.revision) return
+      this.drawing = rev
+      this.requestUpdate()
+    }, 250)
+    try {
+      await this.drawPlots(rev)
+    } finally {
+      window.clearTimeout(timer)
+      if (this.drawing === rev) {
+        this.drawing = undefined
+        this.requestUpdate()
+      }
+    }
+  }
+  private async drawPlots(rev: number) {
     this.requestUpdate()
     await this.updateComplete
     this.table?.destroy()
@@ -333,6 +373,21 @@ class ProlfquaApp extends LitElement {
     this.changed = true
     this.requestUpdate()
   }
+  private exportFile(event: MouseEvent) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    if (this.busy) return
+    const link = event.currentTarget as HTMLAnchorElement
+    const url = new URL(link.href)
+    url.searchParams.set('prepare', '1')
+    const path = this.path
+    void this.task('Preparing ' + link.textContent!.trim().replace(/^Download /, '') + ' download…', async () => {
+      const { id } = await get<{ id: string }>('Prepare download', url.href)
+      const download = document.createElement('a')
+      download.href = path + '/downloads/' + id
+      download.click()
+    })
+  }
   private downloadDesign() {
     const link = document.createElement('a')
     link.href = URL.createObjectURL(
@@ -439,22 +494,33 @@ class ProlfquaApp extends LitElement {
         </section>
         <section class="panel examples">
           <h2>Try benchmark data</h2>
-          <p class="muted">Choose Q Exactive or IonStar to open a fresh copy with sample groups assigned.</p>
-          ${this.examples.map(
-            (ex) =>
-              html`<article>
-                <button class="example" ?disabled=${!!this.busy} @click=${() => this.create(ex)}>
-                  <span class="dataset"><strong>${ex.label}</strong><span class="tag">MaxQuant</span></span>
-                  <span class="metric"
-                    >${ex.runs} runs · ${ex.groups} groups · ${format(ex.levels.protein)} proteins</span
+          <p class="muted">
+            Choose from ${this.examples.length} datasets. Each opens a private copy with sample groups assigned.
+          </p>
+          <div class="catalog">
+            ${this.examples.map(
+              (ex) =>
+                html`<article>
+                  <button
+                    class="example"
+                    aria-label=${ex.label}
+                    ?disabled=${!!this.busy}
+                    @click=${() => this.create(ex)}
                   >
-                  <span class="go">${arrow}</span>
-                </button>
-                <a href=${'https://zenodo.org/records/' + ex.record} target="_blank" rel="noopener"
-                  >Zenodo ${ex.record} ↗</a
-                >
-              </article>`
-          )}
+                    <span class="dataset"
+                      ><strong>${ex.label.split(' · ' + ex.software).join('')}</strong
+                      ><span class="tag">${ex.software}</span></span
+                    >
+                    <span class="metric">${ex.runs} runs · ${ex.groups} groups · ${exampleSize(ex)}</span>
+                    <span class="go">${arrow}</span>
+                  </button>
+                  <a href=${ex.source} target="_blank" rel="noopener"
+                    >${ex.source.startsWith('https://zenodo.org/') ? 'Zenodo ' + ex.source.split('/').at(-1) : 'Benchmark source'}
+                    ↗</a
+                  >
+                </article>`
+            )}
+          </div>
         </section>
       </div>
       <div class="privacy">
@@ -830,7 +896,7 @@ class ProlfquaApp extends LitElement {
                       <div class="toolbar">
                         ${['xlsx', 'h5ad', 'annotation.tsv', 'settings.yaml', 'record.json'].map(
                           (ext, i) =>
-                            html`<a class="button" href=${path + '/' + ext}
+                            html`<a class="button" href=${path + '/' + ext} @click=${i < 2 ? this.exportFile : nothing}
                               >${['Excel', 'exploreDE H5AD', 'Annotation', 'Settings', 'Analysis record'][i]}</a
                             >`
                         )}
@@ -873,7 +939,9 @@ class ProlfquaApp extends LitElement {
           ? html` <div class="line space">
                 <h3>Coverage</h3>
                 ${this.comparison.coverage.map((row) => html`<span class="chip">${row.estimated_by} <b>${format(row.pairs)}</b></span>`)}
-                <a href=${this.path + '/comparison/xlsx?dea=' + this.pair.join(',')}>Download Excel</a>
+                <a @click=${this.exportFile} href=${this.path + '/comparison/xlsx?dea=' + this.pair.join(',')}
+                  >Download Excel</a
+                >
               </div>
               <div class="toolbar">
                 ${(['conflicts', 'aligned'] as const).map(
@@ -1203,7 +1271,7 @@ class ProlfquaApp extends LitElement {
           !this.groupReady
             ? html`<p class="warning">Assign all included runs to at least two groups in Overview.</p>`
             : this.preparing && !selected
-              ? html`<div role="status" class="status pending">${this.preparing}</div>`
+              ? nothing
               : this.active
                 ? html`<p>Wait for the current analysis to finish before requesting a preview.</p>`
                 : this.previewFailure && !this.previewFailure.calibration
@@ -1281,17 +1349,21 @@ class ProlfquaApp extends LitElement {
                   ? html`
                       <p class="muted">
                         One row per feature with a missing intensity.
-                        ${incomplete > qc.heatmap.rows.length
-                          ? `Showing ${format(qc.heatmap.rows.length)} evenly spaced rows from ${format(incomplete)}.`
-                          : ''}
+                        ${
+                          incomplete > qc.heatmap.rows.length
+                            ? `Showing ${format(qc.heatmap.rows.length)} evenly spaced rows from ${format(incomplete)}.`
+                            : ''
+                        }
                         <span class="key observed"></span> Observed <span class="key missing"></span> Missing
                       </p>
                     `
                   : nothing
               }
-              ${this.chart === 'PCA'
-                ? html`<p class="muted">PCA uses log₂ intensities measured in every run.</p>`
-                : nothing}
+              ${
+                this.chart === 'PCA'
+                  ? html`<p class="muted">PCA uses log₂ intensities measured in every run.</p>`
+                  : nothing
+              }
               <div id="chart" class="qc"></div>
             `
       }
@@ -1314,7 +1386,14 @@ class ProlfquaApp extends LitElement {
         <div>
           <h1 tabindex="-1">${ws.label}</h1>
           <span class="muted"
-            >${ws.runs} runs ${ws.levels.peptide ? ' · ' + format(ws.levels.peptide) + ' peptides' : ''}
+            >${ws.runs} runs
+            ${
+              ws.levels.peptide
+                ? ' · ' + format(ws.levels.peptide) + ' peptides'
+                : ws.levels.peptidoform_ion
+                  ? ' · ' + format(ws.levels.peptidoform_ion) + ' ions'
+                  : ''
+            }
             ${ws.levels.protein ? ' · ' + format(ws.levels.protein) + ' proteins' : ''}</span
           >
         </div>
@@ -1328,7 +1407,7 @@ class ProlfquaApp extends LitElement {
           >
             Copy link
           </button>
-          ${!this.active ? html`<a class="button" href=${this.path + '/download'}>Download APB</a>` : nothing}
+          ${!this.active ? html`<a class="button" @click=${this.exportFile} href=${this.path + '/download'}>Download APB</a>` : nothing}
           <button
             class="danger"
             ?disabled=${!!this.active || !!this.preparing}
@@ -1384,6 +1463,14 @@ class ProlfquaApp extends LitElement {
   }
 
   render() {
+    const activity =
+      this.busy ||
+      this.preparing ||
+      (this.active
+        ? this.active.name + ' · ' + this.active.state + '…'
+        : this.drawing === this.revision
+          ? 'Drawing plots…'
+          : '')
     return html`<header>
         <div class="frame">
           <a class="brand" href=${base}>${logo} prolfqua</a><span class="divider"></span
@@ -1395,9 +1482,14 @@ class ProlfquaApp extends LitElement {
         </div>
       </header>
       ${
-        this.error || this.busy || this.notice
-          ? html`<div role="status" class=${'status ' + (this.error ? 'error' : this.busy ? 'pending' : '')}>
-              ${this.error || this.busy || this.notice}
+        this.error || activity || this.notice
+          ? html`<div role="status" class=${'status ' + (this.error ? 'error' : activity ? 'pending' : '')}>
+              ${this.error || activity || this.notice}
+              ${
+                !this.error && this.fraction !== undefined
+                  ? html`<progress aria-label="Transfer progress" max="1" .value=${this.fraction}></progress>`
+                  : nothing
+              }
             </div>`
           : nothing
       }

@@ -10,7 +10,7 @@ Install the checkout of [apbCatalogR](https://github.com/anndata-omics-bridge/ap
 
 The [plumber2 server](web/server.R) serves the [TypeScript UI](web/src) and calls the same prolfquapb functions as the CLI. Install the R packages above, including prolfqua with `facade_schema()`, plus plumber2 (at least 0.2.0), jsonvalidate, later, openssl, processx and zip (at least 2.3.3). Install exploreDE for H5AD downloads.
 
-Build the UI with Node 20.19 or newer. The example preparation step requires the benchmark's converted [APB inputs](../prolfquabenchmark/results/zenodo_benchmark/inputs).
+Build the UI with Node 20.19 or newer. The example preparation step requires the [benchmark](https://github.com/prolfqua/prolfquabenchmark) checkout alongside this repository with converted APB data in `results/zenodo_benchmark/inputs`.
 
 ```sh
 cd web
@@ -22,14 +22,16 @@ Rscript --vanilla server.R
 
 Open [prolfqua locally](http://127.0.0.1:8771/prolfqua). On subsequent starts run `Rscript --vanilla server.R` from the same directory. The server listens on loopback, handles requests at `/prolfqua/api` and runs one fit at a time in a background R process. Keep each workspace link private. Anyone who can reach the server and has the link can edit or delete the workspace. Inactive workspaces expire after 30 days.
 
-The [example preparation script](web/examples.R) copies the converted benchmark results once. Run it again when the inputs change. Each click opens a new working copy.
+The [example preparation script](web/examples.R) stages all 12 APB inputs from the [benchmark configuration](https://github.com/prolfqua/prolfquabenchmark/blob/8511ceb/config/config.yaml). They cover Q Exactive, IonStar, CPTAC, single cell, Astral, diaPASEF and plasma. Each click opens a separate copy with group assignments. The source link on each card identifies the input. Two examples for getting started are shown below.
 
 | Benchmark input | Runs | Initial comparisons | Source |
 |---|---:|---|---|
 | Q Exactive, MaxQuant | 6 | B against A | [Zenodo 24418695](https://zenodo.org/records/24418695) |
 | IonStar, MaxQuant | 20 | b, c, d and e against a | [Zenodo 25164497](https://zenodo.org/records/25164497) |
 
-IonStar uses the dilution field from the [benchmark configuration](../prolfquabenchmark/config/config.yaml). The examples start with the prolfquapb fit defaults. To reproduce the benchmark's normalization choose `robscale_lowcv`.
+IonStar uses the dilution field from the benchmark configuration. The examples start with the prolfquapb fit defaults. To reproduce the benchmark's normalization choose `robscale_lowcv`.
+
+To serve the files on demand, run `Rscript --vanilla package-examples.R https://your-host.example/version /path/to/output` in `web` after staging. Host the resulting ZIPs under the specified HTTPS URL. Mount only the generated `index.json` in the server's read-only `examples` directory. Use a trusted index. It controls the URLs, lengths and SHA-256 checksums. The server needs the curl executable. It shares concurrent requests for the same file and caches verified inputs in `.benchmarks` under the workspace store. The cache persists independently of the 30-day workspace expiry.
 
 **Overview** shows sample names, group and subject assignments and detected features per run. Edit sample labels or exclude runs here. The quality plots keep all original runs visible. PCA uses features observed in every run.
 
@@ -43,7 +45,7 @@ The checks use the same random subset of up to 1,000 input features across previ
 
 **Differential expression** uses the selected normalization and the model’s own missing-value handling. Choose controls and contrasts here, then run a named analysis, inspect results or compare fits. Download the APB ZIP to retain the complete analyses and their fitted designs, then upload that ZIP to reopen them. The upload and extracted APB size limits are each 2 GB.
 
-Run `npm test` after staging the examples. The HTTP tests fit both datasets on temporary copies, compare repeated analyses, export and restore a ZIP, and check that deleting one analysis leaves the other available.
+Run `npm test` after staging the examples. The HTTP tests check the catalogue and fit Q Exactive and IonStar on temporary copies, compare repeated analyses, export and restore a ZIP, and check that deleting one analysis leaves the other available.
 
 For the mobile browser tests, run `npx playwright install chromium webkit` once, then `npm run build` and `npm run test:mobile` from [web](web). The tests use temporary workspaces and check benchmark taps, a failed request, retry and Back in both browsers.
 
@@ -63,7 +65,7 @@ docker run --rm --init --read-only --cap-drop ALL --user "$(id -u):$(id -g)" \
   -v "$PWD/web/examples:/opt/prolfquapb/examples:ro" prolfquapb:local
 ```
 
-Open [the container locally](http://127.0.0.1:8772/prolfqua). Reuse the same `data` directory to reopen existing workspace links. In production, Caddy forwards the complete `/prolfqua` prefix. The service joins the portal network with no published host port. The host mounts `store`, `tmp` and read-only `examples` from `/scratch/webappstorage/prolfquapb`. Only the two staged public benchmark copies belong under `examples`. Keep the workspace directory private.
+Open [the container locally](http://127.0.0.1:8772/prolfqua). Reuse the same `data` directory to reopen existing workspace links. In production, Caddy forwards the complete `/prolfqua` prefix. The service joins the portal network with no published host port. The host mounts `store`, `tmp` and read-only `examples` from `/scratch/webappstorage/prolfquapb`. Use the download index or the staged public examples under `examples`. Keep the workspace directory private.
 
 ### Command line
 

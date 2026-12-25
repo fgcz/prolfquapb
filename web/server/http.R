@@ -19,12 +19,19 @@ send_file <- function(response, path, name = NULL) {
   }
 }
 
-download <- function(response, name, generate) {
-  path <- tempfile(fileext = paste0(".", tools::file_ext(name)))
-  # httpuv streams files after the handler returns.
-  on.exit(later::later(function() unlink(path), 60))
+download <- function(request, response, root, name, generate) {
+  id <- token()
+  folder <- file.path(tempdir(), basename(root), id)
+  dir.create(folder, recursive = TRUE, mode = "0700")
+  path <- file.path(folder, name)
+  # The UI first awaits preparation, then lets the browser stream the file.
+  on.exit(later::later(function() unlink(folder, recursive = TRUE), 60))
   generate(path)
-  send_file(response, path, name)
+  if (identical(request$query$prepare, "1")) {
+    reply(response, list(id = id))
+  } else {
+    send_file(response, path, name)
+  }
 }
 
 small_body <- function(request) {
@@ -52,7 +59,7 @@ import_annotation <- function(request, ext) {
   rows
 }
 
-analysis_file <- function(response, root, name, field) {
+analysis_file <- function(request, response, root, name, field) {
   folder <- file.path(root, "jobs", name)
   path <- file.path(root, "result.parquet")
   if (field == "contrasts") {
@@ -62,7 +69,7 @@ analysis_file <- function(response, root, name, field) {
   } else if (field %in% c("settings.yaml", "annotation.tsv", "record.json")) {
     send_file(response, file.path(path, "prolfquapb", name, field), paste0(name, "-", field))
   } else if (field %in% c("xlsx", "h5ad")) {
-    download(response, paste0(name, ".", field), function(out) export_dea(path, name, out))
+    download(request, response, root, paste0(name, ".", field), function(out) export_dea(path, name, out))
   } else {
     fail(404L, "File not found.")
   }
@@ -124,6 +131,13 @@ make_api <- function(base, port) {
 
   route(api_get, "", function(req, res, ...) send_file(res, "dist/index.html"))
   route(api_get, "/api/examples", function(req, res, ...) send_file(res, "examples/index.json"))
+  examples <- example_downloads(base)
+  route(api_post, "/api/examples/<name>", function(req, res, root, params) {
+    reply(res, examples(params$name, TRUE))
+  })
+  route(api_get, "/api/examples/<name>", function(req, res, root, params) {
+    reply(res, examples(params$name, FALSE))
+  })
   route(api_get, "/api/methods", function(req, res, ...) reply(res, unname(methods)))
   route(api_post, "/api/workspaces", function(req, res, ...) {
     reply(res, create_workspace(base, req$query$example, req), 201L)
@@ -214,19 +228,29 @@ make_api <- function(base, port) {
     idle = TRUE
   )
   workspace(api_get, "/dea/<name>/<field>", function(req, res, root, params) {
-    analysis_file(res, root, params$name, params$field)
+    analysis_file(req, res, root, params$name, params$field)
+  })
+  workspace(api_get, "/downloads/<name>", function(req, res, root, params) {
+    if (!grepl("^[a-f0-9]{48}$", params$name)) {
+      fail(404L, "File not found.")
+    }
+    paths <- list.files(file.path(tempdir(), basename(root), params$name), full.names = TRUE)
+    if (length(paths) != 1L) {
+      fail(404L, "Download expired.")
+    }
+    send_file(res, paths, basename(paths))
   })
   workspace(api_get, "/comparison", function(req, res, root, ...) {
     reply(res, comparison(root, req$query$dea))
   })
   workspace(api_get, "/comparison/xlsx", function(req, res, root, ...) {
-    download(res, "comparison.xlsx", function(out) writexl::write_xlsx(comparison(root, req$query$dea), out))
+    download(req, res, root, "comparison.xlsx", function(out) writexl::write_xlsx(comparison(root, req$query$dea), out))
   })
   workspace(
     api_get,
     "/download",
     function(req, res, root, ...) {
-      download(res, "result.parquet.zip", function(out) {
+      download(req, res, root, "result.parquet.zip", function(out) {
         zip::zip(out, "result.parquet", root = root, mode = "mirror", compression_level = 1)
       })
     },

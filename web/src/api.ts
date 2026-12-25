@@ -9,6 +9,10 @@ async function request(operation: string, url: string, method: string, body?: Bo
   const response = await fetch(url, { method, body }).catch(() => {
     throw Error(operation + ' failed. Cannot reach the prolfqua server. Check your connection and try again.')
   })
+  return checked(response, operation, method)
+}
+
+async function checked(response: Response, operation: string, method: string) {
   const context = operation + ' (' + method + ' HTTP ' + response.status + ')'
   if (!response.ok) {
     const error = await readJson(response, context)
@@ -33,6 +37,33 @@ export async function get<T>(operation: string, url: string, method = 'GET', dat
   const body = data instanceof File ? data : JSON.stringify(data)
   const { response, context } = await request(operation, url, method, body)
   return readJson(response, context)
+}
+
+// Fetch has no upload progress events. Let the browser report bytes sent for large APB files.
+export async function uploadAPB<T>(file: File, progress: (loaded: number, total: number) => void): Promise<T> {
+  const result = await new Promise<Response>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', workspaces)
+    xhr.upload.onprogress = (event) => progress(event.loaded, event.total || file.size)
+    xhr.upload.onload = () => progress(file.size, file.size)
+    xhr.onerror = () => reject(Error('Upload APB failed. Check your connection and try again.'))
+    xhr.onload = () => resolve(new Response(xhr.responseText || null, { status: xhr.status }))
+    xhr.send(file)
+  })
+  const { response, context } = await checked(result, 'Upload APB', 'POST')
+  return readJson(response, context)
+}
+
+type Download = { state: 'ready' | 'verifying' } | { state: 'downloading'; bytes: number; total: number }
+
+export async function prepareExample(id: string, progress: (state: Download) => void) {
+  const url = api + '/examples/' + id
+  let state = await get<Download>('Download benchmark', url, 'POST')
+  while (state.state !== 'ready') {
+    progress(state)
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    state = await get<Download>('Check benchmark download', url)
+  }
 }
 
 export async function readTable(url: string) {

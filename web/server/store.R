@@ -120,11 +120,11 @@ create_workspace <- function(base, example, request) {
   on.exit(unlink(temp, recursive = TRUE))
   dir.create(file.path(temp, "jobs"))
   if (!is.null(example)) {
-    index <- jsonlite::read_json("examples/index.json")
-    if (length(example) != 1L || !example %in% vapply(index, function(x) x$id, "")) {
-      stop("Unknown example.")
+    source <- example_path(example_entry(example), base)
+    if (!dir.exists(source)) {
+      stop("Prepare the benchmark before opening a workspace.")
     }
-    files <- list.files(file.path("examples", example), full.names = TRUE)
+    files <- list.files(source, full.names = TRUE)
     if (!all(file.copy(files, temp, recursive = TRUE))) stop("Cannot copy example.")
   } else {
     archive <- file.path(temp, "upload.zip")

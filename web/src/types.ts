@@ -38,7 +38,9 @@ export interface Info {
 }
 export interface Example extends Info {
   id: string
-  record: string
+  source: string
+  software: string
+  archive?: { url: string; bytes: number; sha256: string }
   groups: number
 }
 export interface Job {

@@ -7,6 +7,7 @@ source("server/analysis.R")
 source("server/archive.R")
 source("server/validation.R")
 source("server/store.R")
+source("server/examples.R")
 source("server/http.R")
 
 args <- commandArgs(TRUE)

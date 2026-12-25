@@ -24,8 +24,13 @@ test('both Zenodo inputs run through the mounted HTTP API on private copies', as
   })
   assert.equal(external.status, 403)
   const examples = await (await api('/examples')).json()
-  assert.equal(examples.length, 2)
+  assert.equal(examples.length, 12)
+  await api('/examples/absent', 'POST', undefined, 422)
   for (const example of examples) {
+    const exampleURL = '/examples/' + example.id
+    assert.deepEqual(await (await api(exampleURL, 'POST')).json(), { state: 'ready' })
+    assert.deepEqual(await (await api(exampleURL)).json(), { state: 'ready' })
+    if (!['QExactive_MaxQuant', 'IonStar_MaxQuant'].includes(example.id)) continue
     const source = 'examples/' + example.id + '/result.parquet/manifest.json'
     const before = await readFile(source)
     const ws: Workspace = await (await api('/workspaces?example=' + example.id, 'POST', undefined, 201)).json()
@@ -106,14 +111,23 @@ test('both Zenodo inputs run through the mounted HTTP API on private copies', as
       assert.ok(comparison.coverage.length && comparison.conflicts.length && comparison.aligned.length)
       const book = await api(path + '/comparison/xlsx?dea=first,second')
       assert.match(book.headers.get('Content-Disposition')!, /comparison.xlsx/)
-      assert.equal(Buffer.from(await book.arrayBuffer()).subarray(0, 2).toString(), 'PK')
+      assert.equal(
+        Buffer.from(await book.arrayBuffer())
+          .subarray(0, 2)
+          .toString(),
+        'PK'
+      )
       for (const field of ['annotation.tsv', 'settings.yaml', 'record.json', 'xlsx', 'h5ad']) {
         assert.ok((await (await api(path + '/dea/first/' + field)).arrayBuffer()).byteLength > 0)
       }
-      const archive = await (await api(path + '/download')).arrayBuffer()
+      const { id } = await (await api(path + '/download?prepare=1')).json()
+      const prepared = await api(path + '/downloads/' + id)
+      assert.match(prepared.headers.get('content-disposition')!, /result.parquet.zip/)
+      const archive = await prepared.arrayBuffer()
       const uploaded = await fetch(url + '/workspaces', { method: 'POST', body: archive })
       if (uploaded.status !== 201) assert.fail(await uploaded.text())
       const restored: Workspace = await uploaded.json()
+      await api('/workspaces/' + restored.id + '/downloads/' + id, 'GET', undefined, 404)
       assert.deepEqual(restored.jobs.map((j) => j.rows).sort(), [5823, 6361])
       const kept = await (await api('/workspaces/' + restored.id + '/dea/second/request')).json()
       assert.equal(kept.samples.length, 5)

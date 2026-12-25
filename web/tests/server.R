@@ -101,3 +101,24 @@ test_that("variability uses measured replicates and the sample standard deviatio
   expect_equal(summary[[2]]$log2[101], signif(sd(c(3, 4)), 5))
   expect_equal(summary[[3]]$normalized[101], 2)
 })
+
+source("server/examples.R")
+
+test_that("downloads are verified and cached once, outside private workspace copies", {
+  root <- withr::local_tempdir()
+  folder <- file.path(root, "input")
+  dir.create(folder)
+  for (name in c("info.json", "annotation.json", "sample-qc.json", "result.parquet/manifest.json")) {
+    dir.create(dirname(file.path(folder, name)), showWarnings = FALSE)
+    writeLines("{}", file.path(folder, name))
+  }
+  archive <- file.path(root, "data.zip")
+  zip::zip(archive, list.files(folder), root = folder, mode = "mirror")
+  entry <- list(id = "test", archive = list(bytes = file.size(archive), sha256 = "bad"))
+  expect_error(cache_example(archive, entry, root), "checksum")
+  expect_false(dir.exists(example_path(entry, root)))
+  entry$archive$sha256 <- file_digest(archive)
+  cache_example(archive, entry, root)
+  expect_true(file.exists(file.path(example_path(entry, root), "result.parquet", "manifest.json")))
+  expect_length(workspace_ids(root), 0)
+})

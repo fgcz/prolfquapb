@@ -19,8 +19,27 @@ for (const engine of [chromium, webkit]) {
     t.after(() => browser.close())
     const page = await browser.newPage({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true })
     page.setDefaultTimeout(8000)
+    await page.route('**/api/examples', async (route) => {
+      const response = await route.fetch()
+      const entries = await response.json()
+      entries.find((entry: { id: string }) => entry.id === 'IonStar_MaxQuant').archive = { bytes: 2000 }
+      await route.fulfill({ json: entries })
+    })
+    let finish!: () => void
+    const transfer = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    await page.route('**/api/examples/IonStar_MaxQuant', async (route) => {
+      if (route.request().method() === 'GET') await transfer
+      await route.fulfill({ json: { state: 'ready' } })
+    })
+    await page.route(
+      '**/api/examples/IonStar_MaxQuant',
+      (route) => route.fulfill({ json: { state: 'downloading', bytes: 750, total: 2000 } }),
+      { times: 1 }
+    )
     await page.goto(base)
-    const example = page.getByRole('button', { name: /IonStar/ })
+    const example = page.getByRole('button', { name: 'IonStar', exact: true })
     await example.evaluate((button) => button.scrollIntoView({ block: 'center' }))
     // Hold the first request until the user can see the progress message, then simulate a lost connection.
     let rejectRequest!: () => void
@@ -37,13 +56,20 @@ for (const engine of [chromium, webkit]) {
     )
     await example.tap()
     try {
+      const progress = page.getByRole('progressbar')
+      await inView(progress)
+      assert.equal(await progress.evaluate((p) => (p as HTMLProgressElement).position), 0.375)
+    } finally {
+      finish()
+    }
+    try {
       await inView(page.getByRole('status').filter({ hasText: 'Opening IonStar' }))
     } finally {
       rejectRequest()
     }
     await inView(page.getByRole('status').filter({ hasText: 'Cannot reach the prolfqua server' }))
     for (const label of ['IonStar', 'Q Exactive']) {
-      await page.getByRole('button', { name: new RegExp(label) }).tap()
+      await page.getByRole('button', { name: label, exact: true }).tap()
       await inView(page.getByRole('heading', { name: label, exact: true }))
       await inView(page.getByRole('heading', { name: 'Sample annotation' }))
       assert.match(page.url(), /#[a-f0-9]{48}$/)
@@ -60,7 +86,7 @@ test('missingness shows individual peptides and updates all three panels when gr
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true })
   await page.goto(base)
-  await page.getByRole('button', { name: /Q Exactive/ }).tap()
+  await page.getByRole('button', { name: 'Q Exactive', exact: true }).tap()
   await page.locator('#chart .heatmaplayer image').first().waitFor()
   await page.getByText(/2,357 without a positive intensity/).waitFor()
   await page.getByRole('button', { name: 'Missingness by group' }).tap()
@@ -82,7 +108,7 @@ test('the normalization preview retains original run numbers and passes the sele
   const page = await browser.newPage({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true })
   page.setDefaultTimeout(60000)
   await page.goto(base)
-  await page.getByRole('button', { name: /Q Exactive/ }).tap()
+  await page.getByRole('button', { name: 'Q Exactive', exact: true }).tap()
   const tab = (name: string) => page.getByRole('navigation').getByRole('button', { name, exact: true })
   await page.getByLabel('name 1', { exact: true }).fill('Renamed')
   await page.getByLabel('Include run 2', { exact: true }).uncheck()
@@ -126,7 +152,7 @@ test('empty and malformed benchmark replies identify the operation and HTTP stat
     [422, '{"error":"Unknown example."}', 'Unknown example.']
   ] as const) {
     await page.route('**/workspaces?example=*', (r) => r.fulfill({ status, body }), { times: 1 })
-    await page.getByRole('button', { name: /IonStar/ }).tap()
+    await page.getByRole('button', { name: 'IonStar', exact: true }).tap()
     const error = page.locator('.status.error')
     await inView(error)
     const message = await error.innerText()
@@ -145,7 +171,7 @@ test('a failed null split retries calibration and a lost poll resumes the same j
   page.setDefaultTimeout(45000)
   await page.goto(base)
   const button = (name: string) => page.getByRole('button', { name, exact: true })
-  await page.getByRole('button', { name: /Q Exactive/ }).tap()
+  await page.getByRole('button', { name: 'Q Exactive', exact: true }).tap()
   await button('Normalization').tap()
   await page.locator('.diagnostic-plot .main-svg').first().waitFor()
   const path = '**/plots/normalization'

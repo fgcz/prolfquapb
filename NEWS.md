@@ -20,3 +20,5 @@
 * Overview uses the QC report's black-and-white missingness heatmap and shows counts, cumulative counts and intensity densities by group. It distinguishes features measured in every run, some runs or none.
 * The mean–SD plots in Normalization now show a LOESS trend before and after transformation.
 * Open the benchmark's CPTAC peptide and IonStar protein tables and use the assigned razor proteins for Q Exactive FragPipe ions.
+* Choose from all 12 benchmark inputs. The server can download a selected APB once, verify its checksum and cache it for future private copies.
+* Follow upload and benchmark download progress on desktop and mobile. Status messages and spinners cover workspace preparation, plots, normalization, model fits, comparisons and export preparation.
