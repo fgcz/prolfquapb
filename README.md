@@ -62,3 +62,13 @@ exec/prolfquapb --export result.parquet first first.h5ad
 ```
 
 Excel carries the annotation and all contrast rows, including available FASTA fields. The optional exploreDE package writes the H5AD file. Its format requires a test group and a reference group per contrast. Use Excel or APB for differences of differences.
+
+## Compare analyses
+
+Use matching contrast names and the same output level. Comparison status follows prolfqua's FDR-only rule at 0.1.
+
+```sh
+exec/prolfquapb --compare result.parquet comparison.xlsx first nested
+```
+
+The workbook contains the aligned contrast rows, coverage and conflicts. In R, use `compare_deas("result.parquet", c("first", "nested"))` for the underlying `ContrastsComparison`.

@@ -5,6 +5,7 @@ usage <- paste(
   "prolfquapb --template RESULT.parquet",
   "prolfquapb RESULT.parquet NAME ANNOTATION.tsv [SETTINGS.yaml]",
   "prolfquapb --export RESULT.parquet NAME OUT.xlsx|OUT.h5ad",
+  "prolfquapb --compare RESULT.parquet OUT.xlsx NAME1 NAME2 [NAME3 ...]",
   sep = "\n"
 )
 if (identical(args, "--help")) {
@@ -14,6 +15,15 @@ if (identical(args, "--help")) {
   utils::write.table(template, sep = "\t", row.names = FALSE, na = "", qmethod = "double")
 } else if (length(args) == 4L && args[1] == "--export") {
   prolfquapb::export_dea(args[2], args[3], args[4])
+} else if (length(args) >= 5L && args[1] == "--compare") {
+  if (file.exists(args[3]) || tolower(tools::file_ext(args[3])) != "xlsx") {
+    stop("Specify a new .xlsx output file", call. = FALSE)
+  }
+  comparison <- prolfquapb::compare_deas(args[2], args[-(1:3)])
+  writexl::write_xlsx(
+    list(aligned = comparison$aligned(), coverage = comparison$coverage(), conflicts = comparison$conflicts()),
+    args[3]
+  )
 } else {
   if (!length(args) %in% 3:4) {
     stop(usage, call. = FALSE)
