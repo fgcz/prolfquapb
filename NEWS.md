@@ -9,3 +9,4 @@
 * An unknown method now stops the analysis before any APB tables are read or data are processed.
 * When several annotation fields match group or subject, the template now leaves that column blank so you can choose its values.
 * Open a private working copy of Q Exactive or IonStar from the Zenodo benchmark inputs, or upload an APB ZIP. Workspaces keep named analyses, support downloads and expire after 30 days of inactivity.
+* In the browser, edit groups and contrasts, review sample quality, run models, inspect volcano plots and compare analyses. Uploading a downloaded APB ZIP restores the saved fits.

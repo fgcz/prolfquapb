@@ -4,7 +4,36 @@ Run prolfqua on an [APB](https://github.com/anndata-omics-bridge/apb2) Parquet r
 
 ## Run locally
 
-Install the checkout of [apbCatalogR](https://github.com/anndata-omics-bridge/apbCatalogR) that exports `append_parquet()` and [prolfqua](https://github.com/fgcz/prolfqua) with their respective `make install` targets, then run `make install` here. Parquet input requires the R package arrow.
+Install the checkout of [apbCatalogR](https://github.com/anndata-omics-bridge/apbCatalogR) that exports `append_parquet()` and `remove_parquet_tables()` and [prolfqua](https://github.com/fgcz/prolfqua) with their respective `make install` targets, then run `make install` here. Parquet input requires the R package arrow.
+
+### Browser
+
+The [TypeScript app](web) uses the same R functions as the CLI. It needs Node 20.19 or newer, the system zip command, the R packages above including prolfqua with `facade_schema()`, and the benchmark's staged [APB inputs](../prolfquabenchmark/results/zenodo_benchmark/inputs). Install exploreDE for H5AD downloads.
+
+```sh
+cd web
+npm ci
+npm run examples
+npm run build
+npm start
+```
+
+Open [prolfqua locally](http://127.0.0.1:8771/prolfqua). On subsequent starts run `npm start` from the same directory. The Node server listens on loopback and queues background R processes. A workspace accepts one fit at a time. Keep its link private. Anyone who can reach the server and has the link can edit or delete the workspace. Inactive workspaces expire after 30 days.
+
+The [example preparation script](web/examples.R) copies the converted benchmark results once. Run it again when the inputs change. Each click opens a new working copy.
+
+| Benchmark input | Runs | Initial comparisons | Source |
+|---|---:|---|---|
+| Q Exactive, MaxQuant | 6 | B against A | [Zenodo 24418695](https://zenodo.org/records/24418695) |
+| IonStar, MaxQuant | 20 | b, c, d and e against a | [Zenodo 25164497](https://zenodo.org/records/25164497) |
+
+IonStar uses the dilution field from the [benchmark configuration](../prolfquabenchmark/config/config.yaml). The examples start with the prolfquapb fit defaults. To reproduce the benchmark's normalization choose `robscale_lowcv`.
+
+The sample QC plots show all runs before exclusions. PCA uses features observed in every run. Download the APB ZIP to retain the complete analyses and their fitted designs, then upload that ZIP to reopen them. The upload and extracted APB size limits are each 2 GB.
+
+Run `npm test` after staging the examples. The HTTP tests fit both datasets on temporary copies, compare repeated analyses, export and restore a ZIP, and check that deleting one analysis leaves the other available.
+
+### Command line
 
 Start from a working copy of the APB directory. Run one analysis at a time on that copy.
 
