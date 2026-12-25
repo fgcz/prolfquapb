@@ -3,3 +3,4 @@
 * `LFQData_from_apb()` moves here from prolfquapp. Read an APB level into prolfqua by catalog key, with the same arguments and analysis record.
 * Start with the APB sample annotation and edit it in CSV, TSV or Excel. Omit runs to exclude them, then supply controls or named contrast expressions. Blank groups stop the analysis.
 * `run_dea()` saves named protein, nested and peptide analyses in an APB Parquet result. `read_dea()` retrieves the fitted contrasts. Each analysis keeps its own annotation, settings and prolfqua record.
+* The command line generates an annotation template and runs a named analysis from a table and optional YAML settings.

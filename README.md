@@ -1,5 +1,55 @@
 # prolfquapb
 
-Differential expression analysis of [APB](https://github.com/anndata-omics-bridge/apb2) results with [prolfqua](https://github.com/fgcz/prolfqua): from the command line, or in the browser through a small server.
+Run prolfqua on an [APB](https://github.com/anndata-omics-bridge/apb2) Parquet result. Each analysis adds its own measurements and contrast tables. Existing measurements and the input annotation stay unchanged.
 
-Read a result with `LFQData_from_apb()`. See `?prolfquapb::LFQData_from_apb` for an example using the APB catalog test bundle.
+## Run locally
+
+Install the checkout of [apbCatalogR](https://github.com/anndata-omics-bridge/apbCatalogR) that exports `append_parquet()` and [prolfqua](https://github.com/fgcz/prolfqua) with their respective `make install` targets, then run `make install` here. Parquet input requires the R package arrow.
+
+Start from a working copy of the APB directory. Run one analysis at a time on that copy.
+
+```sh
+exec/prolfquapb --template result.parquet > samples.tsv
+```
+
+Edit the table before running. Keep `file` exactly as printed. Omit a run by deleting its row. Give every included sample a `group`, mark controls with `C` and other groups with `T` in `CONTROL`. A `subject` repeated across all groups adds a pairing term when there are at least two subjects. You can also use CSV or XLSX.
+
+```sh
+exec/prolfquapb result.parquet first samples.tsv
+```
+
+By default, prolfqua applies VSN to peptides, aggregates with median polish and fits `lm_impute` at protein level. A precursor-only result supplies peptides by summing precursor intensities after filtering available q-values at 0.01. The analysis omits decoys and intensities below four. It keeps and flags contaminants. The significance flag requires FDR below 0.1 and absolute log2 fold change above one.
+
+For another analysis, pass a new name and an optional YAML file. This example fits ROPECA on peptides and reports protein contrasts.
+
+```yaml
+level: protein
+values: peptide
+normalization: robscale_lowcv
+method: ropeca_nested
+```
+
+```sh
+exec/prolfquapb result.parquet nested samples.tsv settings.yaml
+```
+
+Choose `level: peptide` with a same-level method such as `limma` for peptide contrasts. Use both `level: protein` and `values: protein` for the software's protein measurements. A method can also be a YAML mapping with `name` and its prolfqua parameters.
+
+## Inspect or rerun
+
+```r
+library(prolfquapb)
+first <- read_dea("result.parquet", "first")
+head(first)
+```
+
+The result contains the normalized layer, aggregated protein values where applicable, and one `varm` table per contrast. Each name starts with the analysis name. Excluded samples and filtered features retain their original positions and have missing values in the new tables.
+
+The analysis folder holds the fitted annotation, settings and prolfqua record. Review the record for filtering, convergence warnings and failed fits. To change contrasts, edit a copy of the saved annotation. Its `ContrastName` and `Contrast` columns replace `CONTROL`. Expressions can use group terms such as `G_B - G_A` or reference earlier named contrasts. Additional contrasts may use rows with no sample.
+
+```sh
+saved=result.parquet/prolfquapb/first
+exec/prolfquapb result.parquet rerun "$saved/annotation.tsv" "$saved/settings.yaml"
+```
+
+Use `?prolfquapb::LFQData_from_apb` for the lower-level reader and a runnable example with the catalog test bundle.
