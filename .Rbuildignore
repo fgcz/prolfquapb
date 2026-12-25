@@ -12,3 +12,4 @@
 ^.*\.BiocCheck$
 ^make$
 ^\.githooks$
+^tools$

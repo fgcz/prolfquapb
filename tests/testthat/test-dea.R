@@ -1,0 +1,47 @@
+test_that("layers and contrasts are placed by APB identity, including excluded runs and filtered features", {
+  data <- data.frame(raw.file = c("b", "a"), protein_Id = c("P", "Q"), value = c(2, 3))
+  x <- .aligned_layer(data, "value", "protein_Id", c("a", "b", "c"), c("Q", "R", "P"))
+  expect_equal(x["b", "P"], 2)
+  expect_equal(x["a", "Q"], 3)
+  expect_true(all(is.na(x["c", ])))
+  expect_true(all(is.na(x[, "R"])))
+  expect_error(.aligned_layer(data, "value", "protein_Id", c("a", "b"), "Q"), "absent")
+  stats <- data.frame(protein_Id = c("P", "Q"), contrast = "first", estimate = c(5, 8))
+  tables <- .contrast_tables(stats, "trial", "protein_Id", c("Q", "R", "P"))
+  expect_equal(tables$trial_contrast_1$estimate, c(8, NA, 5))
+  expect_identical(rownames(tables$trial_contrast_1), c("Q", "R", "P"))
+  expect_error(.contrast_tables(stats, "trial", "protein_Id", "P"), "absent")
+})
+
+test_that("paired models require repeated subjects across groups", {
+  a <- data.frame(group = rep(c("C", "T"), each = 2), subject = c("1", "2", "1", "2"))
+  expect_true(.paired(a))
+  expect_false(.paired(transform(a, subject = "1")))
+  expect_false(.paired(transform(a, subject = 1:4)))
+  expect_false(.paired(a["group"]))
+})
+
+test_that("invalid destinations and designs fail without adding a DEA", {
+  path <- apb_test_result("edge-prolfquapp.parquet")
+  a <- annotation_template(path)
+  expect_error(run_dea(path, "../test", a), "name")
+  expect_error(run_dea(path, "trial", a), "CONTROL")
+  expect_false(dir.exists(file.path(path, "prolfquapb")))
+})
+
+test_that("a subsequent fit reuses the protein axis created by the first", {
+  path <- apb_test_result("maxquant_wide-peptide.parquet")
+  x <- apbCatalogR::read_parsed_levels(path)$levels$peptide$X
+  var <- data.frame(protein_assignment = c("v0", "v1", "v2"))
+  colnames(x) <- var$protein_assignment
+  apbCatalogR::append_parquet(path, list(protein = list(layers = list(first = x), var = var)))
+  result <- apbCatalogR::read_parsed_levels(path)
+  input <- list(catalog = .apb_catalog(result))
+  expect_identical(.dea_axis(result, input, "protein")$features, colnames(x))
+})
+
+test_that("precursor data supplies peptides when the software wrote no peptide table", {
+  path <- apb_test_result("edge-prolfquapp.parquet")
+  result <- apbCatalogR::read_parsed_levels(path)
+  expect_equal(.input_level(result, "peptide"), "peptidoform_ion")
+})

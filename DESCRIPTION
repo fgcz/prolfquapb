@@ -22,7 +22,8 @@ Imports:
     stats,
     tibble,
     tools,
-    utils
+    utils,
+    yaml
 Suggests:
     arrow,
     covr,

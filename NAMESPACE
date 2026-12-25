@@ -3,3 +3,5 @@
 export(LFQData_from_apb)
 export(annotation_template)
 export(read_apb_annotation)
+export(read_dea)
+export(run_dea)

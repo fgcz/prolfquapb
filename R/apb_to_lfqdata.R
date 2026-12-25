@@ -74,8 +74,7 @@ LFQData_from_apb <- function(
   if (is.character(result)) {
     result <- apbCatalogR::read_parsed_levels(result)
   }
-  sets <- intersect(.apb_lfqdata_sets, apbCatalogR::DataCatalog$answering_sets(result))
-  catalog <- do.call(apbCatalogR::DataCatalog$new, c(list(result), as.list(sets)))
+  catalog <- .apb_catalog(result)
   fields <- catalog$levels[[level]]
   if (is.null(fields)) {
     stop("the result has no level '", level, "'; levels: ", paste(names(result$levels), collapse = ", "))
@@ -141,4 +140,9 @@ LFQData_from_apb <- function(
   config$nr_children <- "nr_children"
   config$set_response(response)
   config
+}
+
+.apb_catalog <- function(result) {
+  sets <- intersect(.apb_lfqdata_sets, apbCatalogR::DataCatalog$answering_sets(result))
+  do.call(apbCatalogR::DataCatalog$new, c(list(result), as.list(sets)))
 }
