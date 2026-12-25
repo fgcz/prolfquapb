@@ -157,14 +157,15 @@ dialog::backdrop { background:#152e46aa }
 .plots-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr)); gap:12px }
 .plots-grid > div { min-width:0 }
 .plots-grid h3 { font-size:15px; font-weight:600 }
-.diagnostic-plot { height:340px }
+.diagnostic-plot,.group-plot { height:340px }
+.group-plots > h3 { border-top:1px solid var(--line); padding-top:16px; margin:16px 0 12px }
 .plots-grid > div:only-child .diagnostic-plot { height:475px }
 .fill { display:flex; align-items:center; gap:6px; font-size:14px; font-weight:550 }
 .sample-legend { gap:6px; margin-top:10px }
 .sample-legend i,.key { display:inline-block; width:10px; height:10px; border-radius:50% }
 .key { margin-left:10px; border-radius:2px }
-.teal { background:#127e76 }
-.gray { background:#e4eaf0 }
+.observed { background:white; border:1px solid black }
+.missing { background:black }
 .stats { border-collapse:collapse; width:100%; font-size:14px; white-space:nowrap }
 .stats td,.stats th { padding:10px 14px; border-bottom:1px solid var(--line) }
 .stats th { text-align:left; font-weight:600 }

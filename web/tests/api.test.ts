@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { startServer } from './server.ts'
-import type { Job, Workspace, Sample } from '../src/types.ts'
+import type { Job, Workspace, Sample, QC, MissingGroup } from '../src/types.ts'
 
 test('both Zenodo inputs run through the mounted HTTP API on private copies', async (t) => {
   const pageUrl = await startServer(t)
@@ -33,17 +33,38 @@ test('both Zenodo inputs run through the mounted HTTP API on private copies', as
     const path = '/workspaces/' + ws.id
     const a: Sample[] = await (await api(path + '/annotation')).json()
     assert.equal(a.length, example.runs)
-    const qc = await (await api(path + '/plots/qc')).json()
+    const qc: QC = await (await api(path + '/plots/qc')).json()
     assert.equal(qc.missing.length, example.runs)
     assert.equal(qc.counts.length, example.runs)
     assert.ok(qc.counts[0].peptide > qc.counts[0].protein)
-    assert.equal(qc.patterns[0].pattern, '1'.repeat(example.runs))
-    assert.equal(qc.patterns[0].count, qc.complete)
+    const { rows, runs, labels } = qc.heatmap
+    assert.equal(rows.length, 10000)
+    assert.equal(labels.length, rows.length)
+    assert.ok(rows.every((row) => row.length === example.runs && row.includes('1')))
+    assert.equal(new Set(runs).size, example.runs)
+    assert.equal(qc.complete, example.groups === 2 ? 23648 : 15834)
+    assert.equal(qc.unmeasured, example.groups === 2 ? 2357 : 1628)
     assert.equal(qc.features, example.levels.peptide)
-    assert.equal(qc.pca.coords.length, example.runs)
+    assert.equal(qc.pca?.coords.length, example.runs)
     const ref = a.find((row) => row.CONTROL === 'C')!.group
     const groups = [...new Set(a.map((r) => r.group))]
     assert.equal(groups.length, example.groups)
+    const indices = a.map((row) => groups.indexOf(row.group) + 1)
+    const endpoint = path + '/plots/missingness'
+    await api(endpoint, 'POST', indices.slice(1), 422)
+    const summary: MissingGroup[] = await (await api(endpoint, 'POST', indices)).json()
+    assert.equal(summary.length, groups.length)
+    for (const group of summary) {
+      assert.equal(
+        group.counts.reduce((a, b) => a + b),
+        qc.features
+      )
+      assert.equal(group.density.length, group.counts.length - 1)
+      assert.equal(group.density[0]?.x.length, 160)
+    }
+    if (example.groups === 2) {
+      assert.deepEqual(summary[groups.indexOf('A')].counts, [28753, 7767, 5306, 4734])
+    }
     const request = {
       samples: a,
       contrasts: groups

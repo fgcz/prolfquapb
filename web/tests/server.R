@@ -41,10 +41,27 @@ test_that("an APB ZIP retains rerun files only in the analysis folder", {
 source("inspect.R")
 source("server/normalization.R")
 
-test_that("the most frequent detection patterns retain the annotation order", {
-  x <- rbind(c(1, 2, NA, 1), c(2, NA, 1, NA), c(NA, 4, 7, 3))
-  expect_equal(detection_patterns(x)$pattern[1], "101")
-  expect_equal(detection_patterns(x)$count, c(2L, 1L, 1L))
+test_that("the heatmap keeps one row per incomplete feature and the original sample indices", {
+  x <- rbind(c(1, 2, NA, 1, NA, 4), c(2, NA, 1, NA, NA, 3), c(NA, 4, 7, 3, NA, 2))
+  colnames(x) <- letters[1:6]
+  map <- missing_heatmap(x)
+  expect_equal(sort(unlist(map$runs)), 1:3)
+  expect_equal(sort(unlist(map$rows)), c("001", "010", "010", "100", "111"))
+  expect_equal(unlist(map$labels)[unlist(map$rows) == "111"], "e")
+  expect_equal(unlist(map$runs), hclust(dist(is.na(x[, 1:5]), method = "binary"))$order)
+  expect_length(missing_heatmap(matrix(1, 3, 4))$rows, 0L)
+  expect_length(missing_heatmap(x[, 1, drop = FALSE])$rows, 1L)
+  expect_length(missing_heatmap(x[, rep(1:4, 3000)])$rows, 10000L)
+})
+
+test_that("group summaries include features absent in one group but omit those without a mean from densities", {
+  x <- rbind(c(2, 4, NA, 1), c(6, NA, NA, 7), c(NA, 4, 7, 3))
+  summary <- missing_by_group(x, c(1, 1, 2))
+  expect_equal(summary[[1]]$counts, c(2, 1, 1))
+  expect_equal(summary[[2]]$counts, c(3, 1))
+  expect_length(summary[[1]]$density, 2)
+  expect_null(summary[[1]]$density[[2]])
+  expect_equal(summary[[1]]$density[[1]]$x, signif(density(log10(c(4, 4)), n = 160)$x, 6))
 })
 
 test_that("sample filling uses each column's own first percentile and leaves the observations intact", {

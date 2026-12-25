@@ -17,3 +17,4 @@
 * Compare intensity distributions, variability and group variance, and run an optional null-split check. Sample-specific filling for the heatmap and PCA leaves the measurements used for testing unchanged.
 * Empty or unreadable replies now identify the operation and HTTP status. An unmatched API request reports the method the server received.
 * Failed null-split checks show an error and retry control beside the check. If only the status request failed, resume the existing job without submitting another one.
+* Overview uses the QC report's black-and-white missingness heatmap and shows counts, cumulative counts and intensity densities by group. It distinguishes features measured in every run, some runs or none.

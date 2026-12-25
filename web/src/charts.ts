@@ -1,6 +1,6 @@
 import Plotly from 'plotly.js-dist-min'
 import type { Data, Layout } from 'plotly.js'
-import type { QC, Sample, Result, Preview, Density } from './types.ts'
+import type { QC, Sample, Result, Preview, Curve, MissingGroup } from './types.ts'
 import { palette, sampleLabel, sampleColor } from './labels.ts'
 
 const layout: Partial<Layout> = {
@@ -41,37 +41,64 @@ export function quality(el: HTMLElement, qc: QC, samples: Sample[], plot: string
     ]
     style.xaxis = axis('PC1 (' + pca.variance[0] + '%)')
     style.yaxis = axis('PC2 (' + pca.variance[1] + '%)')
-  } else if (plot === 'Detection patterns') {
+  } else if (plot === 'Missingness') {
+    const { rows, labels, runs, tree } = qc.heatmap
+    if (!rows.length) {
+      Plotly.purge(el)
+      el.textContent = 'All features were measured in every run.'
+      return
+    }
+    const x = runs.map((_, i) => i)
+    const z = rows.map((row) => runs.map((id) => Number(row[id - 1])))
     data = [
       {
         type: 'heatmap',
-        x: names,
-        y: qc.patterns.map((_, i) => i),
-        z: qc.patterns.map((r) => Array.from(r.pattern, Number)),
-        customdata: qc.patterns.map((r) =>
-          Array.from(
-            r.pattern,
-            (c) => r.count.toLocaleString('en-US') + ' features · ' + (c === '1' ? 'detected' : 'missing')
-          )
-        ),
-        hovertemplate: '%{x}<br>%{customdata}<extra></extra>',
-        xgap: 2,
-        ygap: 2,
+        x,
+        y: labels,
+        z,
+        customdata: z.map((row) => row.map((v, i) => names[runs[i] - 1] + (v ? ' · Missing' : ' · Observed'))),
+        hovertemplate: '%{y}<br>%{customdata}<extra></extra>',
         zmin: 0,
         zmax: 1,
         showscale: false,
+        zsmooth: false,
         colorscale: [
-          [0, '#e4eaf0'],
-          [1, '#127e76']
+          [0, '#ffffff'],
+          [1, '#000000']
         ]
       }
     ]
-    style.yaxis = {
-      ...axis('Features'),
-      autorange: 'reversed',
+    style.xaxis = {
       tickmode: 'array',
-      tickvals: qc.patterns.map((_, i) => i),
-      ticktext: qc.patterns.map((r) => r.count.toLocaleString('en-US'))
+      tickvals: x,
+      ticktext: runs.map((id) => names[id - 1]),
+      showgrid: false,
+      zeroline: false,
+      automargin: true,
+      range: [-0.5, runs.length - 0.5]
+    }
+    style.yaxis = {
+      type: 'category',
+      domain: [0, 0.86],
+      autorange: 'reversed',
+      showticklabels: false,
+      ticks: '',
+      showgrid: false,
+      title: { text: 'Features' }
+    }
+    style.shapes = runs.map((id, i) => ({
+      type: 'rect',
+      x0: i - 0.5,
+      x1: i + 0.5,
+      yref: 'paper',
+      y0: 0.87,
+      y1: 0.9,
+      fillcolor: colors[id - 1],
+      line: { width: 0 }
+    }))
+    if (tree) {
+      style.yaxis2 = { domain: [0.91, 1], visible: false, rangemode: 'tozero' }
+      data.push(columnTree(runs, tree))
     }
   } else if (plot === 'Correlation') {
     data = [{ type: 'heatmap', x: names, y: names, z: qc.correlation, colorscale: 'Blues', hoverongaps: false }]
@@ -88,6 +115,101 @@ export function quality(el: HTMLElement, qc: QC, samples: Sample[], plot: string
   } else {
     data = [{ type: 'bar', x: names, y: qc.missing, marker: { color: colors } }]
     style.yaxis = axis('Missing measurements (%)')
+  }
+  return Plotly.newPlot(el, data, style, options)
+}
+
+// hclust numbers leaves by negative sample index and internal nodes by merge order.
+function columnTree(runs: number[], tree: NonNullable<QC['heatmap']['tree']>): Data {
+  const nodes = new Map(runs.map((id, x) => [-id, { x, y: 0 }]))
+  const x: number[] = []
+  const y: number[] = []
+  tree.merge.forEach(([left, right], index) => {
+    const a = nodes.get(left)!
+    const b = nodes.get(right)!
+    const height = tree.height[index]
+    x.push(a.x, a.x, b.x, b.x, NaN)
+    y.push(a.y, height, height, b.y, NaN)
+    nodes.set(index + 1, { x: (a.x + b.x) / 2, y: height })
+  })
+  return {
+    type: 'scatter',
+    mode: 'lines',
+    x,
+    y,
+    yaxis: 'y2',
+    line: { color: 'black', width: 1 },
+    hoverinfo: 'skip',
+    showlegend: false
+  }
+}
+
+export function missingGroups(el: HTMLElement, groups: MissingGroup[], total: number) {
+  // Use the same axes across group facets, as in the QC report.
+  const lines = groups.flatMap((group) => group.density).filter((line) => line !== null)
+  const xmin = lines.map((line) => line.x[0])
+  const xmax = lines.map((line) => line.x.at(-1)!)
+  const ymax = lines.map((line) => Math.max(...line.y))
+  const densityAxes = lines.length
+    ? {
+        xaxis: { range: [Math.min(...xmin), Math.max(...xmax)] },
+        yaxis: { range: [0, 1.05 * Math.max(...ymax)] }
+      }
+    : {}
+  return Promise.all(
+    Array.from(el.querySelectorAll<HTMLElement>('.group-plot'), (plot, i) =>
+      missingGroup(plot, groups[Math.floor(i / 3)], i % 3, total, densityAxes)
+    )
+  )
+}
+
+function missingGroup(
+  el: HTMLElement,
+  summary: MissingGroup,
+  panel: number,
+  total: number,
+  densityAxes: Partial<Layout>
+) {
+  const style = { ...layout, margin: { t: 28, l: 54, b: 50, r: 12 } }
+  let data: Data[]
+  if (panel === 2) {
+    data = summary.density.flatMap((line, k): Data[] =>
+      line
+        ? [
+            {
+              type: 'scatter',
+              mode: 'lines',
+              x: line.x,
+              y: line.y,
+              name: k + ' missing',
+              line: { color: palette[k % palette.length], width: 2 },
+              fill: 'tozeroy',
+              fillcolor: palette[k % palette.length] + '1a',
+              hovertemplate: '%{x:.2f} · %{y:.3f}'
+            }
+          ]
+        : []
+    )
+    style.xaxis = { ...axis('Log₁₀ mean intensity'), ...densityAxes.xaxis }
+    style.yaxis = { ...axis('Density'), ...densityAxes.yaxis }
+    style.legend = { orientation: 'h', y: 1.02, yanchor: 'bottom', font: { size: 10 } }
+  } else {
+    let sum = 0
+    const y = summary.counts.map((n) => (panel ? (sum += n) : n))
+    data = [
+      {
+        type: 'bar',
+        x: y.map((_, k) => k),
+        y,
+        marker: { color: 'white', line: { color: 'black', width: 1 } },
+        text: y.map((n) => n.toLocaleString('en-US')),
+        textposition: 'outside',
+        textangle: -45,
+        hovertemplate: '%{x} missing · %{y:,} features<extra></extra>'
+      }
+    ]
+    style.xaxis = { ...axis('Missing runs'), dtick: 1, zeroline: false }
+    style.yaxis = { ...axis(panel ? 'Cumulative features' : 'Features'), range: [0, total * 1.25] }
   }
   return Plotly.newPlot(el, data, style, options)
 }
@@ -126,7 +248,7 @@ export function volcano(el: HTMLElement, rows: Result[]) {
   )
 }
 
-function curves(lines: Density[], samples: Sample[], names: string[]): Data[] {
+function curves(lines: Curve[], samples: Sample[], names: string[]): Data[] {
   const colors = samples.map((s) => sampleColor(samples, s))
   return lines.flatMap((line, i): Data[] =>
     line

@@ -6,7 +6,19 @@ import { sampleLabel, sampleColor } from './labels.ts'
 import { api, base, get, readTable, workspaces } from './api.ts'
 import { contrasts, designTable, editableRows, groups, importTable, term } from './design.ts'
 import { normalizations, type Normalization, type Preview, type PreviewJob } from './types.ts'
-import type { Comparison, Contrast, Example, Job, Method, QC, Result, Sample, Settings, Workspace } from './types.ts'
+import type {
+  Comparison,
+  Contrast,
+  Example,
+  Job,
+  Method,
+  MissingGroup,
+  QC,
+  Result,
+  Sample,
+  Settings,
+  Workspace
+} from './types.ts'
 
 const format = (n: number) => n.toLocaleString('en-US')
 const value = (e: Event) => (e.target as HTMLInputElement).value
@@ -19,7 +31,7 @@ const normalLabels: Record<Normalization, string> = {
   robscale_lowcv: 'Robust scaling · low CV',
   log2: 'Log₂ only'
 }
-const plotNames = ['Detection patterns', 'Missing values', 'Intensity', 'Correlation', 'PCA']
+const plotNames = ['Missingness', 'Missingness by group', 'By run', 'Intensity', 'Correlation', 'PCA']
 const logo = svg`<svg width="35" height="34" viewBox="0 0 35 34" aria-hidden="true">
   <g stroke="currentColor" stroke-width="3" stroke-linecap="round">
     <path d="M3 20v8m6-17v17m6-10v10m6-24v24m6-13v13m6-19v19"/>
@@ -38,6 +50,7 @@ class ProlfquaApp extends LitElement {
   private original: Sample[] = []
   private samples: Sample[] = []
   private qc?: QC
+  private groupSummary?: { key: string; data: MissingGroup[] }
   private custom?: Contrast[]
   private name = 'analysis_1'
   private settings: Settings = {
@@ -128,6 +141,7 @@ class ProlfquaApp extends LitElement {
     this.custom = design.custom.length ? design.custom : undefined
     this.ws = ws
     this.qc = qc
+    this.groupSummary = undefined
     this.name = this.nextName()
     if (!ws.levels.peptide && !ws.levels.peptidoform_ion) this.settings.values = 'protein'
     document.title = ws.label + ' · prolfqua'
@@ -216,12 +230,39 @@ class ProlfquaApp extends LitElement {
         )
       )
     }
+    const groups = this.querySelector<HTMLElement>('.group-plots')
+    if (groups) {
+      const status = this.querySelector<HTMLElement>('.group-status')!
+      const { indices } = this.overviewGroups()
+      const key = indices.join(',')
+      if (key !== this.groupSummary?.key) {
+        groups.hidden = true
+        status.textContent = 'Calculating missingness by group…'
+        try {
+          const data = await get<MissingGroup[]>(
+            'Read group missingness',
+            this.path + '/plots/missingness',
+            'POST',
+            indices
+          )
+          if (this.revision !== rev) return
+          this.groupSummary = { key, data }
+        } catch (error) {
+          if (this.revision === rev) status.textContent = (error as Error).message
+          return
+        }
+      }
+      const charts = await import('./charts.ts')
+      if (this.revision !== rev) return
+      status.textContent = ''
+      groups.hidden = false
+      await charts.missingGroups(groups, this.groupSummary.data, this.qc!.features)
+    }
     if (chart) {
       const charts = await import('./charts.ts')
       if (this.revision !== rev) return
       if (this.tab === 'Overview') {
-        const names = this.original.map((row) => this.samples.find((r) => r.file === row.file) ?? { ...row, group: '' })
-        await charts.quality(chart, this.qc!, names, this.chart)
+        await charts.quality(chart, this.qc!, this.overviewSamples, this.chart)
       } else
         await charts.volcano(
           chart,
@@ -1169,7 +1210,18 @@ class ProlfquaApp extends LitElement {
     </div>`
   }
 
+  private get overviewSamples() {
+    return this.original.map((row) => this.samples.find((r) => r.file === row.file) ?? row)
+  }
+  private overviewGroups() {
+    const runs = this.overviewSamples.map((s) => s.group)
+    const labels = [...new Set(runs)].sort()
+    return { labels, indices: runs.map((label) => labels.indexOf(label) + 1) }
+  }
   private quality() {
+    const qc = this.qc!
+    const samples = this.overviewSamples
+    const incomplete = qc.features - qc.complete
     return html`<section class="panel">
       <div class="line">
         <h2>Sample quality</h2>
@@ -1187,24 +1239,62 @@ class ProlfquaApp extends LitElement {
         )}
       </div>
       <p class="muted">
-        All runs, before exclusions. Positive ${this.qc!.level.replaceAll('_', ' ')} intensities on the log₂ scale.
-        ${this.chart === 'PCA' ? 'PCA uses features measured in every run.' : ''}
-        ${
-          this.chart === 'Detection patterns'
-            ? html`<br />
-                <strong>${format(this.qc!.complete)} of ${format(this.qc!.features)}</strong> features appear in all
-                runs. Rows show the ${this.qc!.patterns.length} most frequent patterns.
-                <span class="key teal"></span> Detected <span class="key gray"></span> Missing`
-            : nothing
-        }
+        All ${format(qc.features)} ${qc.level.replaceAll('_', ' ')} entries, before run exclusions.
+        ${format(qc.complete)} measured in every run · ${format(incomplete - qc.unmeasured)} in some runs ·
+        ${format(qc.unmeasured)} without a positive intensity in any run.
       </p>
-      <div id="chart" class="qc"></div>
-      <div class="line">
-        ${this.original.map(
+      ${
+        this.chart === 'Missingness by group'
+          ? html`
+              <p class="muted">
+                Each group includes all features. Density curves use the mean of the observed intensities in that group.
+                Features missing from the entire group have no mean.
+              </p>
+              <div class="group-status" role="status"></div>
+              <div class="group-plots">
+                ${this.overviewGroups().labels.map(
+                  (label) => html`
+                    <h3>${label ? 'Group ' + label : 'Unassigned'}</h3>
+                    <div class="plots-grid">
+                      ${['Feature counts', 'Cumulative counts', 'Mean intensity by missing runs'].map(
+                        (title) =>
+                          html`<div>
+                            <h3>${title}</h3>
+                            <div class="group-plot"></div>
+                          </div>`
+                      )}
+                    </div>
+                  `
+                )}
+              </div>
+            `
+          : html`
+              ${
+                this.chart === 'Missingness' && incomplete
+                  ? html`
+                      <p class="muted">
+                        One row per feature with a missing intensity.
+                        ${incomplete > qc.heatmap.rows.length
+                          ? `Showing ${format(qc.heatmap.rows.length)} evenly spaced rows from ${format(incomplete)}.`
+                          : ''}
+                        <span class="key observed"></span> Observed <span class="key missing"></span> Missing
+                      </p>
+                    `
+                  : nothing
+              }
+              ${this.chart === 'PCA'
+                ? html`<p class="muted">PCA uses log₂ intensities measured in every run.</p>`
+                : nothing}
+              <div id="chart" class="qc"></div>
+            `
+      }
+      <div class="line sample-legend">
+        ${samples.map(
           (row, i) =>
-            html`<span class="chip" title=${row.file}>
-              Run ${i + 1} · ${this.samples.find((r) => r.file === row.file)?.group ?? 'excluded'}</span
-            >`
+            html` <span class="chip" title=${row.file}>
+              <i style=${'background:' + sampleColor(samples, row)}></i>
+              ${sampleLabel(row, i)} · ${row.group || 'Unassigned'}${this.samples.includes(row) ? '' : ' (excluded)'}
+            </span>`
         )}
       </div>
     </section>`

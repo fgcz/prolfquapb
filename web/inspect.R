@@ -24,7 +24,7 @@ inspect <- function(
   }
   a[is.na(a)] <- ""
   save_json(a, file.path(folder, "annotation.json"))
-  save_json(overview(result, a$file), file.path(folder, "overview.json"))
+  save_json(overview(result, a$file), file.path(folder, "sample-qc.json"))
   info <- list(label = label, levels = lapply(result$levels, function(x) nrow(x$var)), runs = nrow(a))
   save_json(info, file.path(folder, "info.json"))
   info
@@ -39,29 +39,36 @@ overview_level <- function(result) {
   level
 }
 
-# All runs in the original annotation order, including runs subsequently excluded.
-overview <- function(result, files) {
-  level <- overview_level(result)
+overview_intensities <- function(result, files, level) {
   fields <- apbCatalogR::DataCatalog$new(result, "abundance_alpha")$levels[[level]]
   key <- if ("intensity" %in% fields$layers$keys()) "intensity" else "intensity_norm_settings"
   x <- fields$layers[[key]][match(files, fields$obs_names), , drop = FALSE]
   x[x <= 0] <- NA_real_
+  list(x = x, key = key)
+}
+
+# All runs in the original annotation order, including runs subsequently excluded.
+overview <- function(result, files) {
+  level <- overview_level(result)
+  raw <- overview_intensities(result, files, level)
   hierarchy <- c(protein_Id = "protein_assignment", peptide_Id = "peptide", precursor_Id = "peptidoform_ion")
   depth <- match(level, c("protein", "peptide", "peptidoform_ion"))
-  lfq <- prolfquapb::LFQData_from_apb(result, level, hierarchy[seq_len(depth)], key, character())
+  lfq <- prolfquapb::LFQData_from_apb(result, level, hierarchy[seq_len(depth)], raw$key, character())
   data <- lfq$data_long()
   data <- data[which(data[[lfq$response()]] > 0), ]
   counts <- lfq$with_data(data)$get_summariser()$hierarchy_counts_sample()
   counts <- counts[match(files, counts$sampleName), -1, drop = FALSE]
   counts[is.na(counts)] <- 0L
   names(counts) <- sub("_Id$", "", names(counts))
-  x <- log2(x)
+  x <- log2(raw$x)
+  observed <- colSums(!is.na(x))
   list(
     level = level,
     counts = counts,
     features = ncol(x),
-    complete = sum(colSums(is.na(x)) == 0),
-    patterns = detection_patterns(x),
+    complete = sum(observed == nrow(x)),
+    unmeasured = sum(observed == 0L),
+    heatmap = missing_heatmap(x),
     pca = sample_pca(t(x)),
     quantiles = unname(t(apply(x, 1, stats::quantile, probs = seq(0, 1, 0.01), na.rm = TRUE))),
     missing = unname(round(rowMeans(is.na(x)) * 100, 2)),
@@ -69,12 +76,59 @@ overview <- function(result, files) {
   )
 }
 
-# A row stands for all features observed in the same set of runs.
-detection_patterns <- function(x) {
-  detected <- t(1L * !is.na(x))
-  keys <- do.call(paste0, unname(as.list(as.data.frame(detected))))
-  freq <- head(sort(table(keys), decreasing = TRUE), 24)
-  data.frame(pattern = names(freq), count = as.integer(freq))
+# Match prolfqua's na_heatmap: incomplete features only, evenly sampled before binary clustering.
+missing_heatmap <- function(x) {
+  ids <- which(colSums(is.na(x)) > 0L)
+  if (length(ids) > 10000L) {
+    ids <- ids[round(seq(1, length(ids), length.out = 10000))]
+  }
+  if (!length(ids)) {
+    return(list(rows = list()))
+  }
+  m <- is.na(x[, ids, drop = FALSE])
+  runs <- seq_len(nrow(x))
+  tree <- NULL
+  if (length(runs) > 1L) {
+    fit <- stats::hclust(stats::dist(m, method = "binary"))
+    runs <- fit$order
+    tree <- list(merge = fit$merge, height = as.list(fit$height))
+  }
+
+  # Identical rows merge at distance zero. Cluster them once and expand them in the display.
+  keys <- do.call(paste0, unname(as.list(as.data.frame(t(m) * 1L))))
+  first <- !duplicated(keys)
+  rows <- seq_along(ids)
+  if (sum(first) > 1L) {
+    fit <- stats::hclust(stats::dist(t(m[, first, drop = FALSE]), method = "binary"))
+    rows <- order(match(keys, keys[first][fit$order]))
+  }
+  list(
+    runs = as.list(runs),
+    tree = tree,
+    rows = as.list(keys[rows]),
+    labels = as.list(colnames(m)[rows])
+  )
+}
+
+density_curve <- function(y) {
+  y <- y[is.finite(y)]
+  if (length(y) < 2L) {
+    return(NULL)
+  }
+  fit <- stats::density(y, n = 160)
+  list(x = signif(fit$x, 6), y = signif(fit$y, 5))
+}
+
+missing_by_group <- function(x, groups) {
+  unname(lapply(split(seq_len(nrow(x)), groups), function(runs) {
+    values <- x[runs, , drop = FALSE]
+    missing <- colSums(is.na(values))
+    intensity <- log10(colMeans(values, na.rm = TRUE))
+    list(
+      counts = tabulate(missing + 1L, nbins = length(runs) + 1L),
+      density = lapply(seq_along(runs) - 1L, function(k) density_curve(intensity[missing == k]))
+    )
+  }))
 }
 
 sample_pca <- function(x) {

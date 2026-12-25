@@ -29,14 +29,7 @@ spread_summary <- function(raw, logged, normalized, groups) {
 }
 
 density_curves <- function(x) {
-  unname(lapply(seq_len(ncol(x)), function(i) {
-    y <- x[is.finite(x[, i]), i]
-    if (length(y) < 2) {
-      return(NULL)
-    }
-    fit <- stats::density(y, n = 160)
-    list(x = signif(fit$x, 6), y = signif(fit$y, 5))
-  }))
+  lapply(seq_len(ncol(x)), function(i) density_curve(x[, i]))
 }
 
 mean_sd <- function(x) {

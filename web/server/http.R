@@ -143,13 +143,28 @@ make_api <- function(base, port) {
     idle = TRUE
   )
   workspace(api_get, "/plots/qc", function(req, res, root, ...) {
-    path <- file.path(root, "overview.json")
+    path <- file.path(root, "sample-qc.json")
     if (!file.exists(path)) {
       result <- apbCatalogR::read_parsed_levels(file.path(root, "result.parquet"))
       samples <- jsonlite::read_json(file.path(root, "original.json"), simplifyVector = TRUE)
       write_state(path, overview(result, samples$file))
     }
     send_file(res, path)
+  })
+  workspace(api_post, "/plots/missingness", function(req, res, root, ...) {
+    samples <- jsonlite::read_json(file.path(root, "original.json"), simplifyVector = TRUE)
+    groups <- jsonlite::parse_json(rawToChar(small_body(req)), simplifyVector = TRUE)
+    if (
+      !is.integer(groups) ||
+        length(groups) != nrow(samples) ||
+        anyNA(groups) ||
+        !identical(sort(unique(groups)), seq_len(length(unique(groups))))
+    ) {
+      fail(422L, "Supply one group index per original run, numbered from 1.")
+    }
+    result <- apbCatalogR::read_parsed_levels(file.path(root, "result.parquet"))
+    raw <- overview_intensities(result, samples$file, overview_level(result))
+    reply(res, missing_by_group(raw$x, groups))
   })
   workspace(
     api_post,

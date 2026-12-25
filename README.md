@@ -31,7 +31,11 @@ The [example preparation script](web/examples.R) copies the converted benchmark 
 
 IonStar uses the dilution field from the [benchmark configuration](../prolfquabenchmark/config/config.yaml). The examples start with the prolfquapb fit defaults. To reproduce the benchmark's normalization choose `robscale_lowcv`.
 
-**Overview** shows sample names, group and subject assignments, detected features per run and the most frequent patterns of detection across runs. Edit sample labels or exclude runs here. The quality plots keep all original runs visible. PCA uses features observed in every run.
+**Overview** shows sample names, group and subject assignments and detected features per run. Edit sample labels or exclude runs here. The quality plots keep all original runs visible. PCA uses features observed in every run.
+
+**Missingness** shows one feature per row and one run per column. Black means the intensity is missing and white means it was measured. The heatmap uses binary distance to cluster up to 10,000 evenly spaced features with at least one missing value. The totals include all APB entries. A feature can be identified without a positive intensity in any run, giving an all-black row.
+
+**Missingness by group** counts features by the number of missing runs in each group, shows the cumulative counts and plots the density of log₁₀ mean intensity for each missing count. Each mean uses the measured intensities in that group. Features without a measurement in the group contribute to the counts only.
 
 **Normalization** previews the included runs after the same filtering as the analysis and before any protein rollup. Choose `vsn`, `robscale`, `robscale_lowcv` or `log2` (no normalization). Compare density curves, SD against mean intensity, and distributions of within-group and overall variability. The heatmap shows up to 100 features with the highest observed SD, standardized by row. Optional sample-based imputation fills missing cells at the first percentile of each sample for the heatmap and PCA only. The rows keep the same order on both heatmaps.
 

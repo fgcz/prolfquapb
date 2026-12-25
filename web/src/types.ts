@@ -58,7 +58,13 @@ export interface QC {
   counts: Record<string, number>[]
   features: number
   complete: number
-  patterns: { pattern: string; count: number }[]
+  unmeasured: number
+  heatmap: {
+    rows: string[]
+    runs: number[]
+    labels: string[]
+    tree: { merge: [number, number][]; height: number[] } | null
+  }
   pca: { coords: number[][]; variance: number[]; features: number } | null
   missing: number[]
   quantiles: number[][]
@@ -81,11 +87,15 @@ export interface Comparison {
 
 export const normalizations = ['vsn', 'robscale', 'robscale_lowcv', 'log2'] as const
 export type Normalization = (typeof normalizations)[number]
-export type Density = { x: number[]; y: number[] } | null
+export type Curve = { x: number[]; y: number[] } | null
+export interface MissingGroup {
+  counts: number[]
+  density: Curve[]
+}
 export interface Preview {
   features: number
-  before: Density[]
-  after: Density[]
+  before: Curve[]
+  after: Curve[]
   spread: { group: string; cv: number[]; log2: number[]; normalized: number[] }[]
   meanBefore: number[][]
   meanAfter: number[][]

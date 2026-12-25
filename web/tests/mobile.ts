@@ -54,6 +54,27 @@ for (const engine of [chromium, webkit]) {
   })
 }
 
+test('missingness shows individual peptides and updates all three panels when group membership changes', async (t) => {
+  const base = await startServer(t)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true })
+  await page.goto(base)
+  await page.getByRole('button', { name: /Q Exactive/ }).tap()
+  await page.locator('#chart .heatmaplayer image').first().waitFor()
+  await page.getByText(/2,357 without a positive intensity/).waitFor()
+  await page.getByRole('button', { name: 'Missingness by group' }).tap()
+  const panels = page.locator('.group-plot')
+  await panels.nth(5).locator('.scatterlayer .js-line').first().waitFor()
+  assert.equal(await panels.count(), 6)
+  assert.equal(await panels.first().locator('.barlayer .point').count(), 4)
+  assert.match(await panels.nth(1).innerText(), /46,560/)
+  await page.getByLabel('group 1', { exact: true }).fill('A')
+  await panels.first().locator('.barlayer .point').nth(4).waitFor()
+  assert.equal(await panels.nth(3).locator('.barlayer .point').count(), 3)
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+})
+
 test('the normalization preview retains original run numbers and passes the selected method to DEA', async (t) => {
   const base = await startServer(t)
   const browser = await chromium.launch()
