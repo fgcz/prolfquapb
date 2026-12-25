@@ -14,21 +14,25 @@ License: MIT + file LICENSE
 Encoding: UTF-8
 Remotes:
     anndata-omics-bridge/apbCatalogR,
-    fgcz/prolfqua@main
+    fgcz/prolfqua@main,
+    fgcz/exploreDE
 Imports:
     apbCatalogR (>= 0.99.6),
+    jsonlite,
     prolfqua (>= 1.35.0),
     readxl,
     stats,
     tibble,
     tools,
     utils,
+    writexl,
     yaml
 Suggests:
     arrow,
     covr,
     cyclocomp,
     devtools,
+    exploreDE,
     lintr,
     rcmdcheck,
     roxygen2,

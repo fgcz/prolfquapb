@@ -7,6 +7,10 @@ read_dea <- function(path, name) {
   folder <- .dea_folder(path, name)
   settings <- yaml::read_yaml(file.path(folder, "settings.yaml"))
   level <- apbCatalogR::read_parsed_levels(path)$levels[[settings$level]]
+  .saved_contrasts(level, name)
+}
+
+.saved_contrasts <- function(level, name) {
   keys <- names(level$varm)
   prefix <- paste0(name, "_contrast_")
   keep <- startsWith(keys, prefix) & grepl("^[0-9]+$", substring(keys, nchar(prefix) + 1L))

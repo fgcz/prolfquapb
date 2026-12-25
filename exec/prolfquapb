@@ -4,6 +4,7 @@ args <- commandArgs(trailingOnly = TRUE)
 usage <- paste(
   "prolfquapb --template RESULT.parquet",
   "prolfquapb RESULT.parquet NAME ANNOTATION.tsv [SETTINGS.yaml]",
+  "prolfquapb --export RESULT.parquet NAME OUT.xlsx|OUT.h5ad",
   sep = "\n"
 )
 if (identical(args, "--help")) {
@@ -11,6 +12,8 @@ if (identical(args, "--help")) {
 } else if (length(args) == 2L && args[1] == "--template") {
   template <- prolfquapb::annotation_template(args[2])
   utils::write.table(template, sep = "\t", row.names = FALSE, na = "", qmethod = "double")
+} else if (length(args) == 4L && args[1] == "--export") {
+  prolfquapb::export_dea(args[2], args[3], args[4])
 } else {
   if (!length(args) %in% 3:4) {
     stop(usage, call. = FALSE)

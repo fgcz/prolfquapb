@@ -39,3 +39,26 @@ annotation$CONTROL <- ifelse(annotation$group == "A", "C", "T")
 first <- run_dea(dia, "one", annotation, method = "limma", normalization = "robscale_lowcv")
 second <- run_dea(dia, "two", annotation, method = "limma", normalization = "robscale_lowcv")
 stopifnot(identical(first, second), identical(first, read_dea(dia, "one")))
+
+book <- file.path(work, "contrasts.xlsx")
+export_dea(path, "protein", book)
+ref <- read_dea(path, "protein")
+sheet <- readxl::read_xlsx(book)
+stopifnot(identical(sheet$protein_Id, ref$protein_Id), isTRUE(all.equal(sheet$estimate, ref$estimate)))
+for (case in c("protein", "nested", "software", "peptide")) {
+  out <- file.path(work, paste0(case, ".h5ad"))
+  export_dea(path, case, out)
+  dataset <- exploreDE::new_explore_dataset(out)
+  exploreDE::validate_explore_dataset(dataset)
+  de <- dataset$de("B_vs_A")
+  ref <- read_dea(path, case)
+  stopifnot(nrow(de) == nrow(ref), nrow(dataset$samples()) == if (case == "software") 5L else 6L)
+  if (case != "peptide") {
+    rows <- match(ref$protein_Id, rownames(de))
+    stopifnot(
+      !anyNA(rows),
+      isTRUE(all.equal(de$effect_log2fc[rows], ref$estimate)),
+      isTRUE(all.equal(de$score_fdr[rows], ref$FDR))
+    )
+  }
+}

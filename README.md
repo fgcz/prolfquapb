@@ -53,3 +53,12 @@ exec/prolfquapb result.parquet rerun "$saved/annotation.tsv" "$saved/settings.ya
 ```
 
 Use `?prolfquapb::LFQData_from_apb` for the lower-level reader and a runnable example with the catalog test bundle.
+
+## Export
+
+```sh
+exec/prolfquapb --export result.parquet first first.xlsx
+exec/prolfquapb --export result.parquet first first.h5ad
+```
+
+Excel carries the annotation and all contrast rows, including available FASTA fields. The optional exploreDE package writes the H5AD file. Its format requires a test group and a reference group per contrast. Use Excel or APB for differences of differences.
