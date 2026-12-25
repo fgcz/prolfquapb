@@ -52,6 +52,8 @@ saved=result.parquet/prolfquapb/first
 exec/prolfquapb result.parquet rerun "$saved/annotation.tsv" "$saved/settings.yaml"
 ```
 
+**Copy or zip the entire result directory to preserve a rerunnable analysis.** Reading and rewriting a result with Python's `apb2` preserves the measurements and contrasts but drops the separate annotation, settings and analysis record that prolfquapb needs.
+
 Use `?prolfquapb::LFQData_from_apb` for the lower-level reader and a runnable example with the catalog test bundle.
 
 ## Export
@@ -62,6 +64,8 @@ exec/prolfquapb --export result.parquet first first.h5ad
 ```
 
 Excel carries the annotation and all contrast rows, including available FASTA fields. The optional exploreDE package writes the H5AD file. Its format requires a test group and a reference group per contrast. Use Excel or APB for differences of differences.
+
+Open the export in R with `exploreDE::exploreDE("first.h5ad")`. The volcano plot starts with its own cutoffs. To compare with the CLI significance flags, select FDR, set the p-value threshold to 0.1 and the log2 fold change threshold to 1.
 
 ## Compare analyses
 
