@@ -1,3 +1,3 @@
 # prolfquapb 0.0.1
 
-* New package, without functions yet.
+* `LFQData_from_apb()` moves here from prolfquapp. Read an APB level into prolfqua by catalog key, with the same arguments and analysis record.

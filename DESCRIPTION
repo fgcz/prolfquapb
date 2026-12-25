@@ -12,14 +12,24 @@ Description: Runs prolfqua on results of the AnnData Proteomics Bridge (APB).
     normalized values and contrasts to the result.
 License: MIT + file LICENSE
 Encoding: UTF-8
+Remotes:
+    anndata-omics-bridge/apbCatalogR,
+    fgcz/prolfqua@main
+Imports:
+    apbCatalogR (>= 0.99.6),
+    prolfqua (>= 1.35.0),
+    stats,
+    tibble
 Suggests:
+    arrow,
     covr,
     cyclocomp,
     devtools,
     lintr,
     rcmdcheck,
     roxygen2,
-    testthat (>= 3.0.0)
+    testthat (>= 3.0.0),
+    withr
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE, r6 = TRUE)
 Config/roxygen2/version: 8.1.1
