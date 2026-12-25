@@ -8,3 +8,4 @@
 * Compare saved analyses at the same level by feature and contrast, including coverage, sign and significance conflicts.
 * An unknown method now stops the analysis before any APB tables are read or data are processed.
 * When several annotation fields match group or subject, the template now leaves that column blank so you can choose its values.
+* Open a private working copy of Q Exactive or IonStar from the Zenodo benchmark inputs, or upload an APB ZIP. Workspaces keep named analyses, support downloads and expire after 30 days of inactivity.

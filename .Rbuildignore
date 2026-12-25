@@ -13,3 +13,4 @@
 ^make$
 ^\.githooks$
 ^tools$
+^web$

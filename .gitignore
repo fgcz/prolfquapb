@@ -4,3 +4,8 @@
 .DS_Store
 *.tar.gz
 *.Rcheck/
+
+web/node_modules/
+web/dist/
+web/examples/
+web/workspaces/

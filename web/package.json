@@ -1,0 +1,32 @@
+{
+  "name": "prolfquapb-web",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "examples": "Rscript --vanilla examples.R",
+    "start": "tsx server/main.ts",
+    "check": "tsc --noEmit",
+    "build": "npm run check && vite build",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "hyparquet": "1.31.1",
+    "hyparquet-compressors": "1.1.2",
+    "lit": "3.2.1",
+    "plotly.js-dist-min": "4.0.0",
+    "tabulator-tables": "6.5.2",
+    "yauzl": "3.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.13.6",
+    "@types/plotly.js": "3.0.14",
+    "@types/tabulator-tables": "6.3.6",
+    "@types/yauzl": "3.4.0",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vite": "8.3.0"
+  }
+}
