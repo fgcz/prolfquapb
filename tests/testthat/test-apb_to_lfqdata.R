@@ -1,9 +1,3 @@
-apb_test_result <- function(name) {
-  results <- withr::local_tempdir(.local_envir = parent.frame())
-  utils::untar(system.file("extdata", "test-bundle", "results.tar.gz", package = "apbCatalogR"), exdir = results)
-  file.path(results, name)
-}
-
 hierarchy <- c(protein_Id = "protein_assignment", peptide_Id = "peptide", precursor_Id = "peptidoform_ion")
 
 test_that("LFQData_from_apb reads the named fields only, one row per run and feature", {

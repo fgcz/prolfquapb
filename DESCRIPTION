@@ -18,8 +18,11 @@ Remotes:
 Imports:
     apbCatalogR (>= 0.99.6),
     prolfqua (>= 1.35.0),
+    readxl,
     stats,
-    tibble
+    tibble,
+    tools,
+    utils
 Suggests:
     arrow,
     covr,
