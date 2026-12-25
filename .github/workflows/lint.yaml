@@ -28,6 +28,13 @@ jobs:
         with:
           use-public-rspm: true
 
+      # pak takes the Bioconductor release from its own table, which lags behind new releases
+      - name: Use the latest Bioconductor release
+        shell: bash
+        run: |
+          version=$(curl -sSf https://bioconductor.org/config.yaml | grep -oP '^release_version: "\K[0-9.]+')
+          echo "R_BIOC_VERSION=$version" | tee -a "$GITHUB_ENV"
+
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: any::lintr, any::cyclocomp, local::.

@@ -35,7 +35,7 @@ RUN cd /tmp && bioc=https://bioconductor.org/packages/3.24/bioc/src/contrib && \
 
 FROM runtime-deps AS app
 ARG APBCATALOGR_REV=bfae50cc6d16cdd5f09e0be4a213eca73381c08b
-ARG PROLFQUA_REV=d8da44c164f6cdfb5d371873cfcc958bd023cb2a
+ARG PROLFQUA_REV=c77d374972ee2ec24aecf37f4a2f5f9e14c88200
 ARG EXPLOREDE_REV=39bad967aaa1abbdf7350d0fe9a7403f7f09175b
 LABEL org.prolfqua.apbcatalogr.revision=$APBCATALOGR_REV \
       org.prolfqua.prolfqua.revision=$PROLFQUA_REV \
