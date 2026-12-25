@@ -6,3 +6,4 @@
 * The command line generates an annotation template and runs a named analysis from a table and optional YAML settings.
 * Export annotated contrasts to Excel and two-group analyses to exploreDE H5AD.
 * Compare saved analyses at the same level by feature and contrast, including coverage, sign and significance conflicts.
+* An unknown method now stops the analysis before any APB tables are read or data are processed.

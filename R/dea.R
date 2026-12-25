@@ -32,7 +32,11 @@ run_dea <- function(
     stop("Analysis already exists: ", name)
   }
   key <- if (is.list(method)) method$name else method
-  nested <- prolfqua::lookup_facade(key)$needs == "nested"
+  facade <- prolfqua::lookup_facade(key)
+  if (is.null(facade)) {
+    stop("Unknown method: ", key)
+  }
+  nested <- facade$needs == "nested"
   .check_levels(level, values, nested)
   result <- apbCatalogR::read_parsed_levels(path)
   runs <- rownames(result$levels[[1L]]$obs)

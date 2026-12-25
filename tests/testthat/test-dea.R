@@ -25,6 +25,7 @@ test_that("invalid destinations and designs fail without adding a DEA", {
   path <- apb_test_result("edge-prolfquapp.parquet")
   a <- annotation_template(path)
   expect_error(run_dea(path, "../test", a), "name")
+  expect_error(run_dea(path, "trial", a, method = "limmmma"), "Unknown method: limmmma")
   expect_error(run_dea(path, "trial", a), "CONTROL")
   expect_false(dir.exists(file.path(path, "prolfquapb")))
 })
