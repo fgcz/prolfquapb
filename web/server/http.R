@@ -71,7 +71,12 @@ analysis_file <- function(response, root, name, field) {
 make_api <- function(base, port) {
   queue <- fit_queue(base)
   methods <- method_catalog()
-  app <- api(doc_type = NULL, host = "127.0.0.1", port = port, max_request_size = size_limit)
+  app <- api(
+    doc_type = NULL,
+    host = Sys.getenv("PROLFQUAPB_HOST", "127.0.0.1"),
+    port = port,
+    max_request_size = size_limit
+  )
   api_statics(app, "/prolfqua/assets", "dist/assets")
   route <- function(verb, path, handler, idle = FALSE) {
     force(handler)

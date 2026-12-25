@@ -35,6 +35,24 @@ The sample QC plots show all runs before exclusions. PCA uses features observed 
 
 Run `npm test` after staging the examples. The HTTP tests fit both datasets on temporary copies, compare repeated analyses, export and restore a ZIP, and check that deleting one analysis leaves the other available.
 
+### Docker
+
+The [Docker workflow](.github/workflows/docker.yml) builds native Linux ARM64 and AMD64 images. Pull requests run the build and tests. On main, version tags and manual runs, CI publishes both architectures to GHCR under `sha-<full commit>`. A version tag also names the combined image. The workflow summary gives its digest. The [Dockerfile](Dockerfile) pins the three GitHub package revisions and labels the image with them.
+
+Node builds the UI. The running container uses R and listens on port 8000. Keep the examples outside the image. After staging them with `npm run examples` in [web](web), run the following from the repository root on Linux.
+
+```sh
+docker build -t prolfquapb:local .
+data=$(mktemp -d)
+mkdir "$data/store" "$data/tmp"
+docker run --rm --init --read-only --cap-drop ALL --user "$(id -u):$(id -g)" \
+  -p 127.0.0.1:8772:8000 -e HOME=/data/tmp -e TMPDIR=/data/tmp \
+  -v "$data/store:/data/store" -v "$data/tmp:/data/tmp" \
+  -v "$PWD/web/examples:/opt/prolfquapb/examples:ro" prolfquapb:local
+```
+
+Open [the container locally](http://127.0.0.1:8772/prolfqua). Reuse the same `data` directory to reopen existing workspace links. In production, Caddy forwards the complete `/prolfqua` prefix. The service joins the portal network with no published host port. The host mounts `store`, `tmp` and read-only `examples` from `/scratch/webappstorage/prolfquapb`. Only the two staged public benchmark copies belong under `examples`. Keep the workspace directory private.
+
 ### Command line
 
 Start from a working copy of the APB directory. Run one analysis at a time on that copy.
