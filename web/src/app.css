@@ -202,3 +202,4 @@ dialog::backdrop { background:#152e46aa }
 .catalog { overflow-y:auto; max-height:440px; padding:0 4px 4px; margin-inline:-4px }
 .status progress { display:block; width:100%; height:9px; margin-top:8px; accent-color:var(--blue) }
 @media (prefers-reduced-motion: reduce) { .pending:before { animation:none } }
+.example-search { width:100%; margin-top:10px; min-height:40px; padding:8px 12px }

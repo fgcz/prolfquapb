@@ -110,7 +110,7 @@ fit_queue <- function(base) {
   list(busy = busy, submit = submit)
 }
 
-create_workspace <- function(base, example, request) {
+create_workspace <- function(base, example, request, index) {
   id <- token()
   temp <- file.path(base, paste0(".", id))
   root <- file.path(base, id)
@@ -120,7 +120,7 @@ create_workspace <- function(base, example, request) {
   on.exit(unlink(temp, recursive = TRUE))
   dir.create(file.path(temp, "jobs"))
   if (!is.null(example)) {
-    source <- example_path(example_entry(example), base)
+    source <- example_path(example_entry(index, example), base)
     if (!dir.exists(source)) {
       stop("Prepare the benchmark before opening a workspace.")
     }

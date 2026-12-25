@@ -130,8 +130,13 @@ make_api <- function(base, port) {
   }
 
   route(api_get, "", function(req, res, ...) send_file(res, "dist/index.html"))
-  route(api_get, "/api/examples", function(req, res, ...) send_file(res, "examples/index.json"))
-  examples <- example_downloads(base)
+  index <- example_index()
+  catalogue <- lapply(index, function(entry) {
+    entry$studio <- !is.null(entry$studio)
+    entry
+  })
+  route(api_get, "/api/examples", function(req, res, ...) reply(res, catalogue))
+  examples <- example_queue(base, index)
   route(api_post, "/api/examples/<name>", function(req, res, root, params) {
     reply(res, examples(params$name, TRUE))
   })
@@ -140,7 +145,7 @@ make_api <- function(base, port) {
   })
   route(api_get, "/api/methods", function(req, res, ...) reply(res, unname(methods)))
   route(api_post, "/api/workspaces", function(req, res, ...) {
-    reply(res, create_workspace(base, req$query$example, req), 201L)
+    reply(res, create_workspace(base, req$query$example, req, index), 201L)
   })
 
   workspace <- function(verb, suffix, handler, idle = FALSE) {

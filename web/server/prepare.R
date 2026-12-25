@@ -1,0 +1,5 @@
+suppressPackageStartupMessages(library(prolfquapb))
+source("inspect.R")
+args <- commandArgs(TRUE)
+processx::run("python3", c("server/studio.py", args[1], args[2]))
+inspect(args[2], args[3], "v:condition", "A")

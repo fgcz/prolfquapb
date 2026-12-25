@@ -25,3 +25,4 @@
 !web/server.R
 !web/server/
 !web/server/*.R
+!web/server/studio.py

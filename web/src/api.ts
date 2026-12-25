@@ -54,15 +54,15 @@ export async function uploadAPB<T>(file: File, progress: (loaded: number, total:
   return readJson(response, context)
 }
 
-type Download = { state: 'ready' | 'verifying' } | { state: 'downloading'; bytes: number; total: number }
+type Preparation = { state: 'ready' | 'queued' | 'converting' | 'inspecting' }
 
-export async function prepareExample(id: string, progress: (state: Download) => void) {
+export async function prepareExample(id: string, progress: (state: Preparation) => void) {
   const url = api + '/examples/' + id
-  let state = await get<Download>('Download benchmark', url, 'POST')
+  let state = await get<Preparation>('Prepare benchmark', url, 'POST')
   while (state.state !== 'ready') {
     progress(state)
     await new Promise((resolve) => setTimeout(resolve, 400))
-    state = await get<Download>('Check benchmark download', url)
+    state = await get<Preparation>('Check benchmark preparation', url)
   }
 }
 

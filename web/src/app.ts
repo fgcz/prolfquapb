@@ -50,6 +50,7 @@ const upload = svg`<svg width="46" height="46" viewBox="0 0 48 48" fill="none" s
 
 class ProlfquaApp extends LitElement {
   private examples: Example[] = []
+  private search = ''
   private methods: Method[] = []
   private ws?: Workspace
   private original: Sample[] = []
@@ -179,10 +180,12 @@ class ProlfquaApp extends LitElement {
           else this.progress(label, bytes, total)
         })
       } else {
-        if (input.archive) {
+        if (input.studio) {
           await prepareExample(input.id, (state) => {
-            if (state.state === 'downloading') this.progress('Downloading ' + input.label, state.bytes, state.total)
-            else this.progress('Verifying ' + input.label + '…')
+            if (state.state === 'queued') this.progress('Waiting to prepare ' + input.label + '…')
+            if (state.state === 'converting') this.progress('Converting MuData to APB Parquet · Step 1 of 2…')
+            if (state.state === 'inspecting') this.progress('Calculating sample quality · Step 2 of 2…')
+            this.fraction = state.state === 'inspecting' ? 0.5 : state.state === 'converting' ? 0 : undefined
           })
           this.progress(label)
         }
@@ -439,6 +442,11 @@ class ProlfquaApp extends LitElement {
   }
 
   private home() {
+    const terms = this.search.trim().toLowerCase().split(/\s+/)
+    const filtered = this.examples.filter((ex) => {
+      const text = [ex.label, ex.software, ex.id, ex.studio ? 'ProteoBench' : ex.source].join(' ').toLowerCase()
+      return terms.every((term) => text.includes(term))
+    })
     const select = (files: FileList | null) => {
       if (files?.length) this.create(files[0])
     }
@@ -497,8 +505,20 @@ class ProlfquaApp extends LitElement {
           <p class="muted">
             Choose from ${this.examples.length} datasets. Each opens a private copy with sample groups assigned.
           </p>
+          <input
+            type="search"
+            class="example-search"
+            aria-label="Filter benchmarks"
+            placeholder="Instrument, software or submission ID"
+            @input=${(e: Event) => {
+              this.search = value(e)
+              this.querySelector('.catalog')?.scrollTo(0, 0)
+              this.requestUpdate()
+            }}
+          />
           <div class="catalog">
-            ${this.examples.map(
+            ${!filtered.length && this.search ? html`<p>No matching datasets.</p>` : nothing}
+            ${filtered.map(
               (ex) =>
                 html`<article>
                   <button
@@ -511,11 +531,13 @@ class ProlfquaApp extends LitElement {
                       ><strong>${ex.label.split(' · ' + ex.software).join('')}</strong
                       ><span class="tag">${ex.software}</span></span
                     >
-                    <span class="metric">${ex.runs} runs · ${ex.groups} groups · ${exampleSize(ex)}</span>
+                    <span class="metric"
+                      >${ex.runs} runs · ${ex.groups ? ex.groups + ' groups · ' : ''}${exampleSize(ex)}</span
+                    >
                     <span class="go">${arrow}</span>
                   </button>
                   <a href=${ex.source} target="_blank" rel="noopener"
-                    >${ex.source.startsWith('https://zenodo.org/') ? 'Zenodo ' + ex.source.split('/').at(-1) : 'Benchmark source'}
+                    >${ex.source.startsWith('https://zenodo.org/') ? 'Zenodo ' + ex.source.split('/').at(-1) : ex.studio ? 'ProteoBench · APB Studio report' : 'Benchmark source'}
                     ↗</a
                   >
                 </article>`
@@ -1487,7 +1509,7 @@ class ProlfquaApp extends LitElement {
               ${this.error || activity || this.notice}
               ${
                 !this.error && this.fraction !== undefined
-                  ? html`<progress aria-label="Transfer progress" max="1" .value=${this.fraction}></progress>`
+                  ? html`<progress aria-label="Progress" max="1" .value=${this.fraction}></progress>`
                   : nothing
               }
             </div>`

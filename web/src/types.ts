@@ -40,8 +40,8 @@ export interface Example extends Info {
   id: string
   source: string
   software: string
-  archive?: { url: string; bytes: number; sha256: string }
-  groups: number
+  studio: boolean
+  groups?: number
 }
 export interface Job {
   name: string

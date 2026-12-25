@@ -31,7 +31,7 @@ The [example preparation script](web/examples.R) stages all 12 APB inputs from t
 
 IonStar uses the dilution field from the benchmark configuration. The examples start with the prolfquapb fit defaults. To reproduce the benchmark's normalization choose `robscale_lowcv`.
 
-To serve the files on demand, run `Rscript --vanilla package-examples.R https://your-host.example/version /path/to/output` in `web` after staging. Host the resulting ZIPs under the specified HTTPS URL. Mount only the generated `index.json` in the server's read-only `examples` directory. Use a trusted index. It controls the URLs, lengths and SHA-256 checksums. The server needs the curl executable. It shares concurrent requests for the same file and caches verified inputs in `.benchmarks` under the workspace store. The cache persists independently of the 30-day workspace expiry.
+For on-demand APB Studio inputs, mount the published `proteobench/proteobench_run/hdf5` directory read-only as `web/proteobench` (in Docker, `/opt/prolfquapb/proteobench`). The app reads the successful Studio reports on startup and checks their ion measurements and protein assignments against apbCatalogR. Search by instrument, software or submission ID. The first request runs APB2 to convert the existing MuData to APB Parquet and computes sample QC. The app reads the published `condition` values and sets A as the control. Later requests reuse the cached conversion under `.benchmarks` in the store. Workspace expiration leaves this cache in place. Outside Docker the Studio reader requires Python 3.13 with `apb2==0.1.5` on the server's path.
 
 **Overview** shows sample names, group and subject assignments and detected features per run. Edit sample labels or exclude runs here. The quality plots keep all original runs visible. PCA uses features observed in every run.
 
@@ -65,7 +65,7 @@ docker run --rm --init --read-only --cap-drop ALL --user "$(id -u):$(id -g)" \
   -v "$PWD/web/examples:/opt/prolfquapb/examples:ro" prolfquapb:local
 ```
 
-Open [the container locally](http://127.0.0.1:8772/prolfqua). Reuse the same `data` directory to reopen existing workspace links. In production, Caddy forwards the complete `/prolfqua` prefix. The service joins the portal network with no published host port. The host mounts `store`, `tmp` and read-only `examples` from `/scratch/webappstorage/prolfquapb`. Use the download index or the staged public examples under `examples`. Keep the workspace directory private.
+Open [the container locally](http://127.0.0.1:8772/prolfqua). Reuse the same `data` directory to reopen existing workspace links. In production, Caddy forwards the complete `/prolfqua` prefix. The service joins the portal network with no published host port. The host mounts `store`, `tmp` and read-only `examples` from `/scratch/webappstorage/prolfquapb`. Use `examples/index.json` and the corresponding staged folders, or an empty array for a Studio-only deployment. Keep the workspace directory private.
 
 ### Command line
 

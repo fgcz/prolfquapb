@@ -22,7 +22,7 @@ for (const engine of [chromium, webkit]) {
     await page.route('**/api/examples', async (route) => {
       const response = await route.fetch()
       const entries = await response.json()
-      entries.find((entry: { id: string }) => entry.id === 'IonStar_MaxQuant').archive = { bytes: 2000 }
+      entries.find((entry: { id: string }) => entry.id === 'IonStar_MaxQuant').studio = true
       await route.fulfill({ json: entries })
     })
     let finish!: () => void
@@ -33,12 +33,15 @@ for (const engine of [chromium, webkit]) {
       if (route.request().method() === 'GET') await transfer
       await route.fulfill({ json: { state: 'ready' } })
     })
-    await page.route(
-      '**/api/examples/IonStar_MaxQuant',
-      (route) => route.fulfill({ json: { state: 'downloading', bytes: 750, total: 2000 } }),
-      { times: 1 }
-    )
+    await page.route('**/api/examples/IonStar_MaxQuant', (route) => route.fulfill({ json: { state: 'inspecting' } }), {
+      times: 1
+    })
     await page.goto(base)
+    const search = page.getByRole('searchbox', { name: 'Filter benchmarks' })
+    await search.fill('single cell DIA-NN')
+    await page.getByRole('button', { name: 'Single cell', exact: true }).waitFor()
+    assert.equal(await page.locator('.example').count(), 1)
+    await search.fill('')
     const example = page.getByRole('button', { name: 'IonStar', exact: true })
     await example.evaluate((button) => button.scrollIntoView({ block: 'center' }))
     // Hold the first request until the user can see the progress message, then simulate a lost connection.
@@ -58,7 +61,7 @@ for (const engine of [chromium, webkit]) {
     try {
       const progress = page.getByRole('progressbar')
       await inView(progress)
-      assert.equal(await progress.evaluate((p) => (p as HTMLProgressElement).position), 0.375)
+      assert.equal(await progress.evaluate((p) => (p as HTMLProgressElement).position), 0.5)
     } finally {
       finish()
     }

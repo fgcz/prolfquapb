@@ -104,21 +104,34 @@ test_that("variability uses measured replicates and the sample standard deviatio
 
 source("server/examples.R")
 
-test_that("downloads are verified and cached once, outside private workspace copies", {
+source("server/validation.R")
+test_that("only indexed public results are prepared, outside private workspaces", {
   root <- withr::local_tempdir()
-  folder <- file.path(root, "input")
-  dir.create(folder)
-  for (name in c("info.json", "annotation.json", "sample-qc.json", "result.parquet/manifest.json")) {
-    dir.create(dirname(file.path(folder, name)), showWarnings = FALSE)
-    writeLines("{}", file.path(folder, name))
-  }
-  archive <- file.path(root, "data.zip")
-  zip::zip(archive, list.files(folder), root = folder, mode = "mirror")
-  entry <- list(id = "test", archive = list(bytes = file.size(archive), sha256 = "bad"))
-  expect_error(cache_example(archive, entry, root), "checksum")
-  expect_false(dir.exists(example_path(entry, root)))
-  entry$archive$sha256 <- file_digest(archive)
-  cache_example(archive, entry, root)
-  expect_true(file.exists(file.path(example_path(entry, root), "result.parquet", "manifest.json")))
-  expect_length(workspace_ids(root), 0)
+  entry <- list(id = "pb_01", studio = "artifacts/run/revision/scored.h5mu")
+  expect_identical(example_entry(list(entry), "pb_01"), entry)
+  expect_error(example_entry(list(entry), "pb_02"), "Unknown")
+  expect_error(example_entry(list(entry), "../pb_01"), "Unknown")
+  expect_identical(example_path(entry, root), file.path(root, ".benchmarks", "revision"))
+  expect_identical(example_path(list(id = "local"), root), file.path("examples", "local"))
+})
+
+test_that("the Studio catalogue requires reviewed ion measurements and protein assignments", {
+  rule <- list(
+    software = "DIA-NN",
+    pattern = "^2\\..*",
+    fields = list(
+      "ProForma_peptide",
+      "ProForma_ion",
+      "Protein_Group",
+      "Precursor_Quantity",
+      "apb_Decoy",
+      "apb_Contaminant"
+    )
+  )
+  available <- studio_coverage()
+  expect_true(compatible_ions(rule, available))
+  rule$fields <- setdiff(rule$fields, "Protein_Group")
+  expect_false(compatible_ions(rule, available))
+  rule$pattern <- "unknown"
+  expect_false(compatible_ions(rule, available))
 })

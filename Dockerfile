@@ -33,6 +33,14 @@ RUN cd /tmp && bioc=https://bioconductor.org/packages/3.24/bioc/src/contrib && \
     echo 'bb563dfc3005e45bec88657c7533235ee58e555ffe559b8728630a2b1505b288  limpa.tar.gz' | sha256sum -c - && \
     R CMD INSTALL anndataR.tar.gz limpa.tar.gz && rm anndataR.tar.gz limpa.tar.gz
 
+FROM ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a AS uv
+FROM runtime-deps AS studio
+ENV UV_PYTHON_INSTALL_DIR=/opt/python
+RUN --mount=from=uv,source=/uv,target=/bin/uv \
+    uv venv --python 3.13.9 /opt/studio && \
+    uv pip install --no-cache --python /opt/studio/bin/python apb2==0.1.5 && \
+    /opt/studio/bin/python -c 'from apb2.parserV2.parse_quant.io.formats import read_parsed_levels, write_parsed_levels'
+
 FROM runtime-deps AS app
 ARG APBCATALOGR_REV=bfae50cc6d16cdd5f09e0be4a213eca73381c08b
 ARG PROLFQUA_REV=c77d374972ee2ec24aecf37f4a2f5f9e14c88200
@@ -51,6 +59,9 @@ RUN --mount=type=bind,source=.,target=/src,readonly \
     R CMD INSTALL --install-tests /src && \
     Rscript --vanilla -e 'testthat::test_package("prolfquapb", stop_on_failure = TRUE)' && \
     cd /src/web && Rscript --vanilla tests/server.R
+COPY --from=studio /opt/python /opt/python
+COPY --from=studio /opt/studio /opt/studio
+ENV PATH="/opt/studio/bin:${PATH}" POLARS_MAX_THREADS=2
 COPY web/inspect.R web/server.R ./
 COPY web/server server
 COPY --from=ui /ui/dist dist
