@@ -1,0 +1,25 @@
+Package: prolfquapb
+Type: Package
+Title: Differential Expression Analysis of APB Results with prolfqua
+Version: 0.0.1
+Authors@R:
+    person("Witold", "Wolski", , "wew@fgcz.ethz.ch",
+        role = c("aut", "cre"),
+        comment = c(ORCID = "0000-0002-6468-120X"))
+Description: Runs prolfqua on results of the AnnData Proteomics Bridge (APB).
+    Reads the quantitative values and annotations of a result through the APB
+    catalog, fits the models of prolfqua on proteins or peptides, and adds the
+    normalized values and contrasts to the result.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Suggests:
+    covr,
+    cyclocomp,
+    devtools,
+    lintr,
+    rcmdcheck,
+    roxygen2,
+    testthat (>= 3.0.0)
+Config/testthat/edition: 3
+Roxygen: list(markdown = TRUE, r6 = TRUE)
+Config/roxygen2/version: 8.1.1
